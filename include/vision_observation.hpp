@@ -8,28 +8,28 @@
 // Vision이 검출한 랜드마크의 로봇 기준 좌표
 struct LandmarkObservation
 {
-    std::uint8_t type = 0; // topic: landmark 종류 
-    std::uint8_t detection_id = 0; // topic: 검출 landmark ID
-    float confidence = 0.0; // topic: 검출 신뢰도
-    float x = 0.0; // topic: 로봇 기준 전방 거리
-    float y = 0.0; // topic: 로봇 기준 좌측 거리
+    std::uint8_t type; // topic: landmark 종류 
+    std::uint8_t detection_id; // topic: 검출 landmark ID
+    float confidence; // topic: 검출 신뢰도
+    float x; // topic: 로봇 기준 전방 거리
+    float y; // topic: 로봇 기준 좌측 거리
 };
 
 //Ball
 struct BallObservation
 {
-    float confidence = 0.0; // topic: ball[].confidence
-    float x = 0.0; // topic: ball[].x
-    float y = 0.0; // topic: ball[].y
+    float confidence; // topic: ball[].confidence
+    float x; // topic: ball[].x
+    float y; // topic: ball[].y
 };
 
 //Obstacle
 struct ObstacleObservation
 {
-    std::uint8_t detection_id = 0; // topic: obstacle[].detection_id
-    float confidence = 0.0; // topic: obstacle[].confidence
-    float x = 0.0; // topic: obstacle[].x
-    float y = 0.0; // topic: obstacle[].y
+    std::uint8_t detection_id; // topic: obstacle[].detection_id
+    float confidence; // topic: obstacle[].confidence
+    float x; // topic: obstacle[].x
+    float y; // topic: obstacle[].y
 };
 
 // Status
@@ -46,8 +46,8 @@ enum class VisionStatus : std::uint8_t
 struct VisionObservation
 {
     // Header 정보
-    std::int32_t stamp_sec = 0; // topic: 메시지 수신 데이터의 초 단위 시간
-    std::uint32_t stamp_nanosec = 0; // topic: 나노초 단위 시간 
+    std::int32_t stamp_sec; // topic: 메시지 수신 데이터의 초 단위 시간
+    std::uint32_t stamp_nanosec; // topic: 나노초 단위 시간 
     std::string frame_id = "base_footprint"; // topic: 좌표계 정보
 
 

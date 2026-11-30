@@ -134,12 +134,6 @@ int main(int argc, char *argv[])
     
     constexpr double IK_COORD_UNITS_PER_METER = 1000.0;
     double pending_dyaw_rad = 0.0;
-    
-
-    bool yaw_offset_set = false;
-    double yaw_offset = 0.0;
-    double imu_world_yaw = init.yaw;
-    const double init_yaw = init.yaw;
 
     QStringList imuLogLines;
     imuLogLines << QStringLiteral("Waiting for /Imu...");
@@ -150,22 +144,17 @@ int main(int argc, char *argv[])
     auto *visionTimer = new QTimer(&app);
     QObject::connect(visionTimer, &QTimer::timeout, &app,
         [visionNode, imuNode, ikCoordNode, worldModelNode, 
-         &mainWindow, &mcl, &estimatedPose, &pending_dyaw_rad, &imuLogLines,
-         &odometryLogLines, &yaw_offset_set, &yaw_offset, &imu_world_yaw, init_yaw]()
+         &mainWindow, &mcl, &estimatedPose, &pending_dyaw_rad, &imuLogLines, &odometryLogLines]()
         {
             double yaw_deg = 0.0;
             double dyaw_rad = 0.0;
             
-            if (imuNode->takeImuUpdate(yaw_deg, dyaw_rad))
+            if (imuNode->takeImuUpdate(yaw_deg, dyaw_rad)) //yaw_deg: latest_yaw_deg_ / dyaw_rad: pending_dyaw_rad_
             {
-                const double imu_yaw = yaw_deg * M_PI / 180.0;
-                if(!yaw_offset_set)
-                {
-                    yaw_offset = init_yaw - imu_yaw;
-                    yaw_offset_set = true;
-                }
-
-                imu_world_yaw = std::remainder(imu_yaw + yaw_offset, 2.0 * M_PI);
+                const double imu_world_yaw = std::remainder(yaw_deg * M_PI / 180.0, 2.0 * M_PI);
+                mcl.setYawFromImu(imu_world_yaw);
+                estimatedPose = mcl.estimatePose();
+                mainWindow.updateRobotPose(estimatedPose);
 
                 imuLogLines.append(QStringLiteral("[IMU /Imu] yaw=%1 deg, world_yaw=%2 rad")
                             .arg(yaw_deg, 0, 'f', 2)
@@ -195,7 +184,6 @@ int main(int argc, char *argv[])
                 move.dy = static_cast<double>(step_y_raw) / IK_COORD_UNITS_PER_METER;
                 move.dyaw = 0.0;
 
-                mcl.setYawFromImu(imu_world_yaw);
                 mcl.prediction(move);
                 estimatedPose = mcl.estimatePose();
                 mainWindow.updateRobotPose(estimatedPose);
@@ -227,7 +215,6 @@ int main(int argc, char *argv[])
             {
                 mcl.calculateWeights(newObservation);
                 mcl.resample();
-                mcl.setYawFromImu(imu_world_yaw);
                 estimatedPose = mcl.estimatePose();
                 mainWindow.updateRobotPose(estimatedPose);
                 mainWindow.updateParticles(mcl.getParticles());

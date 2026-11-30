@@ -35,7 +35,7 @@ void ImuSubscriber::ImuCallback(const ImuMsg& msg)
     std::lock_guard<std::mutex> lock(imu_mutex_);
 
     const double current_yaw_deg = msg.yaw;
-    if (!has_previous_yaw_)
+    if (!has_previous_yaw_) // 이전 yaw 값 존재X -> 이전 값을 그냥 현재 값으로 치환
     {
         previous_yaw_deg_ = current_yaw_deg;
         has_previous_yaw_ = true;
