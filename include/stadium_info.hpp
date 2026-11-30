@@ -13,8 +13,6 @@ struct StadiumSize
 struct Landmarks
 {
     int type; 
-    int detection_id; 
-    float confidence;
     float x; 
     float y; 
 };
