@@ -1,9 +1,9 @@
 mcl:
   init:
     mode: true                  # true: 로봇을 시작 위치에 두고 시작 / false: 로봇을 아무 곳에 두고 시작
-    x: 0.0                      # 로봇 시작 위치 x
-    y: 0.0                      # 로봇 시작 위치 y
-    yaw: 1.5708                 # 단위: rad       
+    x: -1.0                      # 로봇 시작 위치 x
+    y: 3.0                    # 로봇 시작 위치 y
+    yaw: -1.5708                 # 단위: rad       
     sigma_x: 0.1
     sigma_y: 0.1
     sigma_yaw: 0.05             #작을수록 방향을 정확히 맞춰야함

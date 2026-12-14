@@ -1,6 +1,8 @@
 #include "subscribe/imu_subscriber.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <mutex>
 
 ImuSubscriber::ImuSubscriber()
@@ -30,11 +32,42 @@ bool ImuSubscriber::takeImuUpdate(double& yaw_deg, double& dyaw_rad)
     return true;
 }
 
+std::optional<double> ImuSubscriber::yawAtImageStamp(std::int64_t stamp_ns)
+{
+    std::lock_guard<std::mutex> lock(imu_mutex_);
+    if (stamp_ns <= 0 || yaw_history_.empty() || stamp_ns < yaw_history_.front().first)
+        return std::nullopt;
+
+    const auto after = std::lower_bound(yaw_history_.begin(), yaw_history_.end(), stamp_ns,
+        [](const auto& sample, std::int64_t stamp) { return sample.first < stamp; });
+    if (after == yaw_history_.end())
+        return std::nullopt;
+    if (after->first == stamp_ns)
+        return std::remainder(after->second, 360.0);
+
+    const auto before = std::prev(after);
+    const auto gap_ns = after->first - before->first;
+    if (gap_ns > 100'000'000) // Do not interpolate across an IMU dropout.
+        return std::nullopt;
+    const double fraction = static_cast<double>(stamp_ns - before->first) / gap_ns;
+    const double turn_deg = std::remainder(after->second - before->second, 360.0);
+    return std::remainder(before->second + fraction * turn_deg, 360.0);
+}
+
 void ImuSubscriber::ImuCallback(const ImuMsg& msg)
 {
     std::lock_guard<std::mutex> lock(imu_mutex_);
 
     const double current_yaw_deg = msg.yaw;
+    const auto stamp_ns = now().nanoseconds();
+    if (!yaw_history_.empty() && stamp_ns < yaw_history_.back().first)
+        yaw_history_.clear();
+    while (!yaw_history_.empty() && stamp_ns - yaw_history_.front().first > 5'000'000'000LL)
+        yaw_history_.pop_front();
+    if (!yaw_history_.empty() && stamp_ns == yaw_history_.back().first)
+        yaw_history_.back().second = current_yaw_deg;
+    else
+        yaw_history_.emplace_back(stamp_ns, current_yaw_deg);
     if (!has_previous_yaw_) // 이전 yaw 값 존재X -> 이전 값을 그냥 현재 값으로 치환
     {
         previous_yaw_deg_ = current_yaw_deg;

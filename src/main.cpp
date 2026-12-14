@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <thread>
 #include <memory>
+#include <optional>
 #include <rclcpp/rclcpp.hpp>
 #include <ament_index_cpp/get_package_share_directory.hpp>
 #include <yaml-cpp/yaml.h>
@@ -133,7 +134,7 @@ int main(int argc, char *argv[])
 
     
     constexpr double IK_COORD_UNITS_PER_METER = 1000.0;
-    double pending_dyaw_rad = 0.0;
+    std::optional<double> applied_yaw_deg;
 
     QStringList imuLogLines;
     imuLogLines << QStringLiteral("Waiting for /Imu...");
@@ -144,7 +145,7 @@ int main(int argc, char *argv[])
     auto *visionTimer = new QTimer(&app);
     QObject::connect(visionTimer, &QTimer::timeout, &app,
         [visionNode, imuNode, ikCoordNode, worldModelNode, 
-         &mainWindow, &mcl, &estimatedPose, &pending_dyaw_rad, &imuLogLines, &odometryLogLines]()
+         &mainWindow, &mcl, &estimatedPose, &applied_yaw_deg, &imuLogLines, &odometryLogLines]()
         {
             double yaw_deg = 0.0;
             double dyaw_rad = 0.0;
@@ -153,6 +154,7 @@ int main(int argc, char *argv[])
             {
                 const double imu_world_yaw = std::remainder(yaw_deg * M_PI / 180.0, 2.0 * M_PI);
                 mcl.setYawFromImu(imu_world_yaw);
+                applied_yaw_deg = imu_world_yaw * 180.0 / M_PI;
                 estimatedPose = mcl.estimatePose();
                 mainWindow.updateRobotPose(estimatedPose);
 
@@ -209,10 +211,21 @@ int main(int argc, char *argv[])
             }
 
             VisionObservation newObservation;
-            if (visionNode->takeNewObservation(newObservation)
-                && newObservation.status == VisionStatus::OK
-                && !newObservation.detections.empty())
+            if (visionNode->takeNewObservation(newObservation) && newObservation.status == VisionStatus::OK && !newObservation.detections.empty())
             {
+                const std::int64_t image_ns = newObservation.stamp_sec * 1'000'000'000LL
+                    + newObservation.stamp_nanosec;
+                const auto image_yaw = imuNode->yawAtImageStamp(image_ns);
+                QString yawLog = QStringLiteral("[Vision yaw] image stamp or IMU history unavailable");
+                if (image_yaw && applied_yaw_deg)
+                {
+                    const double delta = std::remainder(*applied_yaw_deg - *image_yaw, 360.0);
+                    yawLog = QStringLiteral("[Vision yaw] image_est=%1 applied=%2 delta=%3 deg")
+                        .arg(*image_yaw, 0, 'f', 2).arg(*applied_yaw_deg, 0, 'f', 2)
+                        .arg(delta, 0, 'f', 2);
+                }
+                odometryLogLines.append(yawLog);
+                RCLCPP_INFO(visionNode->get_logger(), "%s", qPrintable(yawLog));
                 mcl.calculateWeights(newObservation);
                 mcl.resample();
                 estimatedPose = mcl.estimatePose();

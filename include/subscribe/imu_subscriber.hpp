@@ -1,5 +1,9 @@
 #pragma once
 
+#include <cstdint>
+#include <deque>
+#include <optional>
+#include <utility>
 #include <memory>
 #include <mutex>
 
@@ -14,12 +18,16 @@ public:
     ImuSubscriber();
     bool takeImuUpdate(double& yaw_deg, double& dyaw_rad);
 
+    std::optional<double> yawAtImageStamp(std::int64_t stamp_ns);
+
 private:
     void ImuCallback(const ImuMsg& msg);
 
     rclcpp::Subscription<ImuMsg>::SharedPtr imu_subscription_;
     std::mutex imu_mutex_;
 
+    // /Imu has no header. Samples use the subscriber ROS receipt time.
+    std::deque<std::pair<std::int64_t, double>> yaw_history_;
     double previous_yaw_deg_ = 0.0;
     double latest_yaw_deg_ = 0.0;
     double pending_dyaw_rad_ = 0.0;
