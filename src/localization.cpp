@@ -52,7 +52,7 @@ LocalizationApp::LocalizationApp(MainWindow& window)
       ikCoordNode(std::make_shared<IkCoordSubscriber>()),
       worldModelNode(std::make_shared<WorldModelPublisher>())
 {
-    std::array<Landmarks, 16> landmarks;
+    std::array<Landmarks, 26> landmarks;
     definelandmarks(landmarks);
     mainWindow.initOverlays(landmarks, mcl.getParticles(), estimatedPose);
     mainWindow.setImuLog({QStringLiteral("[IMU /Imu]\nWaiting for IMU...")});
