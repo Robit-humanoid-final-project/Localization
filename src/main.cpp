@@ -136,16 +136,20 @@ int main(int argc, char *argv[])
     constexpr double IK_COORD_UNITS_PER_METER = 1000.0;
     std::optional<double> applied_yaw_deg;
 
-    QStringList imuLogLines;
-    imuLogLines << QStringLiteral("Waiting for /Imu...");
-
-    QStringList odometryLogLines;
-    odometryLogLines << QStringLiteral("Waiting for /ikcoordinate...");
+    mainWindow.setImuLog({QStringLiteral("[IMU /Imu]\nWaiting for IMU...")});
+    enum LogRow { Ik, OdometryPose, VisionYaw, VisionPose };
+    QStringList odometryLogLines{
+        QStringLiteral("[IK /ikcoordinate]\nWaiting for IK..."),
+        QStringLiteral("[MCL pose after odometry]\nWaiting for IK..."),
+        QStringLiteral("[Vision yaw]\nWaiting for landmarks..."),
+        QStringLiteral("[MCL pose after vision]\nWaiting for landmarks...")
+    };
+    mainWindow.setOdometryLog(odometryLogLines);
 
     auto *visionTimer = new QTimer(&app);
     QObject::connect(visionTimer, &QTimer::timeout, &app,
         [visionNode, imuNode, ikCoordNode, worldModelNode, 
-         &mainWindow, &mcl, &estimatedPose, &applied_yaw_deg, &imuLogLines, &odometryLogLines]()
+         &mainWindow, &mcl, &estimatedPose, &applied_yaw_deg, &odometryLogLines]()
         {
             double yaw_deg = 0.0;
             double dyaw_rad = 0.0;
@@ -158,28 +162,20 @@ int main(int argc, char *argv[])
                 estimatedPose = mcl.estimatePose();
                 mainWindow.updateRobotPose(estimatedPose);
 
-                imuLogLines.append(QStringLiteral("[IMU /Imu] yaw=%1 deg, world_yaw=%2 rad")
-                            .arg(yaw_deg, 0, 'f', 2)
-                            .arg(imu_world_yaw, 0, 'f', 4));
-
+                mainWindow.setImuLog({QStringLiteral("[IMU /Imu]\nyaw=%1 deg, world_yaw=%2 rad")
+                    .arg(yaw_deg, 0, 'f', 2)
+                    .arg(imu_world_yaw, 0, 'f', 4)});
             }
-
-            while (imuLogLines.size() > 20)
-            {
-                imuLogLines.removeFirst();
-            }
-
-            mainWindow.setImuLog(imuLogLines);
 
             //IkCoordinate에서 받은 원시 이동량 
             std::int64_t step_x_raw = 0;
             std::int64_t step_y_raw = 0;
             if (ikCoordNode->takeIkUpdate(step_x_raw, step_y_raw))
             {
-                odometryLogLines.append(
-                    QStringLiteral("[IK /ikcoordinate] x=%1, y=%2 (raw)")
+                odometryLogLines[Ik] =
+                    QStringLiteral("[IK /ikcoordinate]\nx=%1, y=%2 (raw)")
                         .arg(step_x_raw)
-                        .arg(step_y_raw));
+                        .arg(step_y_raw);
 
                 OdometryMove move{};
                 move.dx = static_cast<double>(step_x_raw) / IK_COORD_UNITS_PER_METER;
@@ -190,19 +186,13 @@ int main(int argc, char *argv[])
                 estimatedPose = mcl.estimatePose();
                 mainWindow.updateRobotPose(estimatedPose);
                 mainWindow.updateParticles(mcl.getParticles());
-                odometryLogLines.append(
-                    QStringLiteral("[MCL pose after odometry] x=%1 m, y=%2 m, yaw=%3 rad")
+                odometryLogLines[OdometryPose] =
+                    QStringLiteral("[MCL pose after odometry]\nx=%1 m, y=%2 m, yaw=%3 rad")
                         .arg(estimatedPose.x, 0, 'f', 4)
                         .arg(estimatedPose.y, 0, 'f', 4)
-                        .arg(estimatedPose.yaw, 0, 'f', 4));
+                        .arg(estimatedPose.yaw, 0, 'f', 4);
+                mainWindow.setOdometryLog(odometryLogLines);
             }
-
-            while (odometryLogLines.size() > 20)
-            {
-                odometryLogLines.removeFirst();
-            }
-
-            mainWindow.setOdometryLog(odometryLogLines);
 
             VisionObservation liveObservation;
             if (!visionNode->getLatestObservation(liveObservation))
@@ -216,31 +206,27 @@ int main(int argc, char *argv[])
                 const std::int64_t image_ns = newObservation.stamp_sec * 1'000'000'000LL
                     + newObservation.stamp_nanosec;
                 const auto image_yaw = imuNode->yawAtImageStamp(image_ns);
-                QString yawLog = QStringLiteral("[Vision yaw] image stamp or IMU history unavailable");
+                QString yawLog = QStringLiteral("image stamp or IMU history unavailable");
                 if (image_yaw && applied_yaw_deg)
                 {
                     const double delta = std::remainder(*applied_yaw_deg - *image_yaw, 360.0);
-                    yawLog = QStringLiteral("[Vision yaw] image_est=%1 applied=%2 delta=%3 deg")
+                    yawLog = QStringLiteral("image_est=%1 applied=%2 delta=%3 deg")
                         .arg(*image_yaw, 0, 'f', 2).arg(*applied_yaw_deg, 0, 'f', 2)
                         .arg(delta, 0, 'f', 2);
                 }
-                odometryLogLines.append(yawLog);
-                RCLCPP_INFO(visionNode->get_logger(), "%s", qPrintable(yawLog));
+                odometryLogLines[VisionYaw] = QStringLiteral("[Vision yaw]\n") + yawLog;
+                RCLCPP_INFO(visionNode->get_logger(), "[Vision yaw] %s", qPrintable(yawLog));
                 mcl.calculateWeights(newObservation);
                 mcl.resample();
                 estimatedPose = mcl.estimatePose();
                 mainWindow.updateRobotPose(estimatedPose);
                 mainWindow.updateParticles(mcl.getParticles());
-                odometryLogLines.append(
-                    QStringLiteral("[MCL pose after vision] x=%1 m, y=%2 m, yaw=%3 rad")
+                odometryLogLines[VisionPose] =
+                    QStringLiteral("[MCL pose after vision]\nx=%1 m, y=%2 m, yaw=%3 rad")
                         .arg(estimatedPose.x, 0, 'f', 4)
                         .arg(estimatedPose.y, 0, 'f', 4)
-                        .arg(estimatedPose.yaw, 0, 'f', 4));
+                        .arg(estimatedPose.yaw, 0, 'f', 4);
 
-                while (odometryLogLines.size() > 20)
-                {
-                    odometryLogLines.removeFirst();
-                }
                 mainWindow.setOdometryLog(odometryLogLines);
             }
         
