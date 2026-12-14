@@ -1,0 +1,247 @@
+#include "localization.hpp"
+#include "mainwindow.hpp"
+
+#include <QApplication>
+#include <QTimer>
+#include <ament_index_cpp/get_package_share_directory.hpp>
+#include <yaml-cpp/yaml.h>
+#include <cmath>
+#include <thread>
+
+namespace
+{
+enum LogRow { Ik, OdometryPose, VisionYaw, VisionPose };
+
+// YAML 설정을 읽어 파티클 필터를 생성
+MCL loadMcl()
+{
+    const auto package = ament_index_cpp::get_package_share_directory("localization");
+    const auto config = YAML::LoadFile(package + "/config/localization.yaml")["mcl"];
+    const auto prediction = config["prediction"];
+    const auto resampling = config["resampling"];
+    MclInitConfig init;
+    const auto initNode = config["init"];
+    init.mode      = initNode["mode"].as<bool>();
+    init.x         = initNode["x"].as<double>();
+    init.y         = initNode["y"].as<double>();
+    init.yaw       = initNode["yaw"].as<double>();
+    init.sigma_x   = initNode["sigma_x"].as<double>();
+    init.sigma_y   = initNode["sigma_y"].as<double>();
+    init.sigma_yaw = initNode["sigma_yaw"].as<double>();
+
+    return MCL(
+        config["particle_count"].as<std::size_t>(),
+        config["sensor_sigma"].as<double>(),
+        prediction["noise_x"].as<double>(),
+        prediction["noise_y"].as<double>(),
+        prediction["noise_yaw"].as<double>(),
+        resampling["roughening_x"].as<double>(),
+        resampling["roughening_y"].as<double>(),
+        resampling["roughening_yaw"].as<double>(),
+        init);
+}
+}
+
+// MCL과 ROS 노드를 생성 & 지도 표시와 로그를 초기화
+LocalizationApp::LocalizationApp(MainWindow& window)
+    : mainWindow(window),
+      mcl(loadMcl()),
+      estimatedPose(mcl.estimatePose()),
+      visionNode(std::make_shared<VisionSubscriber>()),
+      imuNode(std::make_shared<ImuSubscriber>()),
+      ikCoordNode(std::make_shared<IkCoordSubscriber>()),
+      worldModelNode(std::make_shared<WorldModelPublisher>())
+{
+    std::array<Landmarks, 16> landmarks;
+    definelandmarks(landmarks);
+    mainWindow.initOverlays(landmarks, mcl.getParticles(), estimatedPose);
+    mainWindow.setImuLog({QStringLiteral("[IMU /Imu]\nWaiting for IMU...")});
+    odometryLogLines = {
+        QStringLiteral("[IK /ikcoordinate]\nWaiting for IK..."),
+        QStringLiteral("[MCL pose after odometry]\nWaiting for IK..."),
+        QStringLiteral("[Vision yaw]\nWaiting for landmarks..."),
+        QStringLiteral("[MCL pose after vision]\nWaiting for landmarks...")
+    };
+    mainWindow.setOdometryLog(odometryLogLines);
+}
+
+// ROS 콜백을 별도 스레드에서 처리하고 GUI 타이머로 50 ms마다 위치 추정을 갱신
+int LocalizationApp::run(QApplication& app)
+{
+    rclcpp::executors::SingleThreadedExecutor executor;
+    executor.add_node(visionNode);
+    executor.add_node(imuNode);
+    executor.add_node(ikCoordNode);
+    executor.add_node(worldModelNode);
+
+    std::thread rosThread([&executor, &app]()
+    {
+        executor.spin();
+        QMetaObject::invokeMethod(&app, [&app]() { app.quit(); }, Qt::QueuedConnection);
+    });
+
+    QTimer timer;
+    QObject::connect(&timer, &QTimer::timeout, &app, [this]() {
+        updateImu();
+        updateOdometry();
+        updateVision();
+    });
+    timer.start(50);
+    mainWindow.show();
+
+    const int result = app.exec();
+    executor.cancel();
+    rosThread.join();
+    return result;
+}
+
+// 새 IMU yaw를 파티클에 반영하고 추정 자세와 IMU 로그를 갱신
+void LocalizationApp::updateImu()
+{
+    double yaw_deg = 0.0;
+    double dyaw_rad = 0.0;
+
+    if (imuNode->takeImuUpdate(yaw_deg, dyaw_rad)) //yaw_deg: latest_yaw_deg_ / dyaw_rad: pending_dyaw_rad_
+    {
+        const double imu_world_yaw = std::remainder(yaw_deg * M_PI / 180.0, 2.0 * M_PI);
+        mcl.setYawFromImu(imu_world_yaw);
+        applied_yaw_deg = imu_world_yaw * 180.0 / M_PI;
+        estimatedPose = mcl.estimatePose();
+        mainWindow.updateRobotPose(estimatedPose);
+
+        mainWindow.setImuLog({QStringLiteral("[IMU /Imu]\nyaw=%1 deg, world_yaw=%2 rad")
+            .arg(yaw_deg, 0, 'f', 2)
+            .arg(imu_world_yaw, 0, 'f', 4)});
+    }
+}
+
+// IK 이동량을 미터로 변환해 파티클 위치를 예측하고 화면과 로그를 갱신
+void LocalizationApp::updateOdometry()
+{
+    constexpr double IK_COORD_UNITS_PER_METER = 1000.0;
+    //IkCoordinate에서 받은 원시 이동량
+    std::int64_t step_x_raw = 0;
+    std::int64_t step_y_raw = 0;
+    if (ikCoordNode->takeIkUpdate(step_x_raw, step_y_raw))
+    {
+        odometryLogLines[Ik] =
+            QStringLiteral("[IK /ikcoordinate]\nx=%1, y=%2 (raw)")
+                .arg(step_x_raw)
+                .arg(step_y_raw);
+
+        OdometryMove move{};
+        move.dx = static_cast<double>(step_x_raw) / IK_COORD_UNITS_PER_METER;
+        move.dy = static_cast<double>(step_y_raw) / IK_COORD_UNITS_PER_METER;
+        move.dyaw = 0.0;
+
+        mcl.prediction(move);
+        estimatedPose = mcl.estimatePose();
+        mainWindow.updateRobotPose(estimatedPose);
+        mainWindow.updateParticles(mcl.getParticles());
+        odometryLogLines[OdometryPose] =
+            QStringLiteral("[MCL pose after odometry]\nx=%1 m, y=%2 m, yaw=%3 rad")
+                .arg(estimatedPose.x, 0, 'f', 4)
+                .arg(estimatedPose.y, 0, 'f', 4)
+                .arg(estimatedPose.yaw, 0, 'f', 4);
+        mainWindow.setOdometryLog(odometryLogLines);
+    }
+}
+
+// 유효한 새 랜드마크로 자세를 보정하고 최신 비전 관측으로 화면과 월드 모델을 갱신
+void LocalizationApp::updateVision()
+{
+    VisionObservation liveObservation;
+    if (!visionNode->getLatestObservation(liveObservation))
+    {
+        return;
+    }
+
+    VisionObservation newObservation;
+    if (visionNode->takeNewObservation(newObservation) && newObservation.status == VisionStatus::OK && !newObservation.detections.empty())
+    {
+        correctPose(newObservation);
+    }
+    mainWindow.updateVisionObject(liveObservation, estimatedPose);
+    publishWorldModel(liveObservation);
+    mainWindow.setVisionLog(makeVisionLogText(liveObservation));
+}
+
+// 촬영 시점과 적용 시점의 yaw 차이를 기록하고 랜드마크 가중치로 리샘플링해 자세를 보정
+void LocalizationApp::correctPose(const VisionObservation& observation)
+{
+    const std::int64_t image_ns = observation.stamp_sec * 1'000'000'000LL
+        + observation.stamp_nanosec;
+    const auto image_yaw = imuNode->yawAtImageStamp(image_ns);
+    QString yawLog = QStringLiteral("image stamp or IMU history unavailable");
+    if (image_yaw && applied_yaw_deg)
+    {
+        const double delta = std::remainder(*applied_yaw_deg - *image_yaw, 360.0);
+        yawLog = QStringLiteral("image_est=%1 applied=%2 delta=%3 deg")
+            .arg(*image_yaw, 0, 'f', 2).arg(*applied_yaw_deg, 0, 'f', 2)
+            .arg(delta, 0, 'f', 2);
+    }
+    odometryLogLines[VisionYaw] = QStringLiteral("[Vision yaw]\n") + yawLog;
+    RCLCPP_INFO(visionNode->get_logger(), "[Vision yaw] %s", qPrintable(yawLog));
+    mcl.calculateWeights(observation);
+    mcl.resample();
+    estimatedPose = mcl.estimatePose();
+    mainWindow.updateRobotPose(estimatedPose);
+    mainWindow.updateParticles(mcl.getParticles());
+    odometryLogLines[VisionPose] =
+        QStringLiteral("[MCL pose after vision]\nx=%1 m, y=%2 m, yaw=%3 rad")
+            .arg(estimatedPose.x, 0, 'f', 4)
+            .arg(estimatedPose.y, 0, 'f', 4)
+            .arg(estimatedPose.yaw, 0, 'f', 4);
+
+    mainWindow.setOdometryLog(odometryLogLines);
+}
+
+// 공과 장애물 위치를 월드 좌표로 변환해 로봇의 추정 자세와 함께 발행
+void LocalizationApp::publishWorldModel(const VisionObservation& observation)
+{
+    // WorldModel 발행 데이터 구성
+    bool ball_detected = false;
+    double ball_world_x = 0.0;
+    double ball_world_y = 0.0;
+
+    std::vector<std::pair<double, double>> obstacle_positions;
+
+    const double cos_yaw = std::cos(estimatedPose.yaw);
+    const double sin_yaw = std::sin(estimatedPose.yaw);
+
+    // 공의 로봇 기준 좌표를 월드 좌표로 변환
+    if (observation.status == VisionStatus::OK && !observation.ball.empty())
+    {
+        const auto& ball = observation.ball.front();
+
+        ball_world_x = estimatedPose.x + ball.x * cos_yaw - ball.y * sin_yaw;
+
+        ball_world_y = estimatedPose.y + ball.x * sin_yaw + ball.y * cos_yaw;
+
+        ball_detected = true;
+    }
+
+    // 장애물의 로봇 기준 좌표를 월드 좌표로 변환
+    if (observation.status == VisionStatus::OK)
+    {
+        for (const auto& obstacle : observation.obstacles)
+        {
+            const double world_x = estimatedPose.x + obstacle.x * cos_yaw - obstacle.y * sin_yaw;
+
+            const double world_y = estimatedPose.y + obstacle.x * sin_yaw + obstacle.y * cos_yaw;
+
+            obstacle_positions.emplace_back(world_x, world_y);
+        }
+    }
+
+    // WorldModel 발행
+    worldModelNode->publishWorldModel(
+        estimatedPose.x,
+        estimatedPose.y,
+        estimatedPose.yaw,
+        ball_detected,
+        ball_world_x,
+        ball_world_y,
+        obstacle_positions
+    );
+}

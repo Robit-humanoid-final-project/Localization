@@ -17,6 +17,7 @@ find_package(yaml-cpp REQUIRED)
 
 add_executable(localization
     src/main.cpp
+    src/localization.cpp
     src/subscribe/imu_subscriber.cpp
     src/subscribe/ik_coord_subscriber.cpp
     src/subscribe/vision_subscriber.cpp
