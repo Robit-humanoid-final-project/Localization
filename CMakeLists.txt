@@ -12,12 +12,14 @@ find_package(ament_cmake REQUIRED)
 find_package(ament_index_cpp REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(humanoid_interfaces REQUIRED)
+find_package(gamecontroller REQUIRED)
 find_package(Threads REQUIRED)
 find_package(yaml-cpp REQUIRED)
 
 add_executable(localization
     src/main.cpp
     src/localization.cpp
+    src/subscribe/game_state_subscriber.cpp
     src/subscribe/imu_subscriber.cpp
     src/subscribe/ik_coord_subscriber.cpp
     src/subscribe/vision_subscriber.cpp
@@ -45,6 +47,7 @@ ament_target_dependencies(localization
     ament_index_cpp
     rclcpp
     humanoid_interfaces
+    gamecontroller
 )
 
 install(TARGETS localization

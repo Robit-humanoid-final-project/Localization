@@ -47,6 +47,7 @@ LocalizationApp::LocalizationApp(MainWindow& window)
     : mainWindow(window),
       mcl(loadMcl()),
       estimatedPose(mcl.estimatePose()),
+      gameStateNode(std::make_shared<GameStateSubscriber>()),
       visionNode(std::make_shared<VisionSubscriber>()),
       imuNode(std::make_shared<ImuSubscriber>()),
       ikCoordNode(std::make_shared<IkCoordSubscriber>()),
@@ -69,6 +70,7 @@ LocalizationApp::LocalizationApp(MainWindow& window)
 int LocalizationApp::run(QApplication& app)
 {
     rclcpp::executors::SingleThreadedExecutor executor;
+    executor.add_node(gameStateNode);
     executor.add_node(visionNode);
     executor.add_node(imuNode);
     executor.add_node(ikCoordNode);
@@ -159,9 +161,15 @@ void LocalizationApp::updateVision()
     }
 
     VisionObservation newObservation;
-    if (visionNode->takeNewObservation(newObservation) && newObservation.status == VisionStatus::OK && !newObservation.detections.empty())
+    if (visionNode->takeNewObservation(newObservation) &&
+        newObservation.status == VisionStatus::OK && !newObservation.detections.empty())
     {
-        correctPose(newObservation);
+        const std::int64_t image_ns = newObservation.stamp_sec * 1'000'000'000LL
+            + newObservation.stamp_nanosec;
+        if (gameStateNode->allowsVisionCorrection(image_ns))
+        {
+            correctPose(newObservation, image_ns);
+        }
     }
     mainWindow.updateVisionObject(liveObservation, estimatedPose);
     publishWorldModel(liveObservation);
@@ -169,10 +177,8 @@ void LocalizationApp::updateVision()
 }
 
 // 촬영 시점과 적용 시점의 yaw 차이를 기록하고 랜드마크 가중치로 리샘플링해 자세를 보정
-void LocalizationApp::correctPose(const VisionObservation& observation)
+void LocalizationApp::correctPose(const VisionObservation& observation, std::int64_t image_ns)
 {
-    const std::int64_t image_ns = observation.stamp_sec * 1'000'000'000LL
-        + observation.stamp_nanosec;
     const auto image_yaw = imuNode->yawAtImageStamp(image_ns);
     QString yawLog = QStringLiteral("image stamp or IMU history unavailable");
     if (image_yaw && applied_yaw_deg)

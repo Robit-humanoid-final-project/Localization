@@ -6,6 +6,7 @@
 
 #include "mcl.hpp"
 #include "publish/world_model_publisher.hpp"
+#include "subscribe/game_state_subscriber.hpp"
 #include "subscribe/ik_coord_subscriber.hpp"
 #include "subscribe/imu_subscriber.hpp"
 #include "subscribe/vision_subscriber.hpp"
@@ -23,12 +24,13 @@ private:
     void updateImu();
     void updateOdometry();
     void updateVision();
-    void correctPose(const VisionObservation& observation);
+    void correctPose(const VisionObservation& observation, std::int64_t image_ns);
     void publishWorldModel(const VisionObservation& observation);
 
     MainWindow& mainWindow;
     MCL mcl;
     RobotPose estimatedPose;
+    std::shared_ptr<GameStateSubscriber> gameStateNode;
     std::shared_ptr<VisionSubscriber> visionNode;
     std::shared_ptr<ImuSubscriber> imuNode;
     std::shared_ptr<IkCoordSubscriber> ikCoordNode;

@@ -11,6 +11,7 @@
   <depend>ament_index_cpp</depend>
   <depend>rclcpp</depend>
   <depend>humanoid_interfaces</depend>
+  <depend>gamecontroller</depend>
 
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
