@@ -29,6 +29,7 @@ MCL::MCL(
       roughening_y_(roughening_y),
       roughening_yaw_(roughening_yaw)
 {
+    definelandmarks(landmarks_);
     if(init.mode == true)
     {
         initialized_particles = initializeParticlesAround(particle_count, init.x, init.y, init.yaw, init.sigma_x, init.sigma_y, init.sigma_yaw);
@@ -245,73 +246,108 @@ RobotPose MCL::estimatePose() const
     return estimated_pose;
 }
 
-// Calculate Landmark Likelihood
-// landmarks 구초제와 LandmarkObservation 구초제 사이 오차 계산
-// ========================================
-double MCL::calculateLandmarkLikelihood(const Particle& particle, const LandmarkObservation& observation) const
+// 한 파티클에서 프레임 전체의 일대일 매칭 비용을 최소화한다.
+double MCL::calculateFrameLogLikelihood(const Particle& particle,
+                                        const VisionObservation& observation) const
 {
-    //landmark 26개 가져오기
-    std::array<Landmarks, 26> landmarks;
-    definelandmarks(landmarks);
-
-    // particle yaw 정보 저장 
     const double cos_yaw = std::cos(particle.yaw);
     const double sin_yaw = std::sin(particle.yaw);
-
-    double min_distance_squared = std::numeric_limits<double>::max();
-
-    // 경기장의 모든 Landmark를 확인
-    for (const auto& landmark : landmarks)
-    {
-        // Landmark 종류가 다르면 제외
-        if (landmark.type != observation.type)
-        {
-            continue;
-        }
-
-        // 이론상 거리
-        // particle 월드 좌표랑 landmark 월드 좌표 사이 거리 
-        const double dx = landmark.x - particle.x;
-        const double dy = landmark.y - particle.y;
-
-        // 월드 좌표 -> 로봇 좌표 변환
-        // 월드 좌표를 왜 로봇 좌표로?: 월드 좌표계와 로봇 좌표계의 기준 방향이 다르기 때문
-        // estimatedPose: 월드 좌표계임 토픽 쏴줄 땐 이걸로 
-        // 지금은 가중치 계산에 필요하기 때문에 로봇 좌표계로 변환하는 것
-        const double predicted_x = cos_yaw * dx + sin_yaw * dy;
-
-        const double predicted_y = -sin_yaw * dx + cos_yaw * dy;
-
-        // 예측 좌표와 실제 관측 좌표의 오차
-        // observation.x / observation.y: vision에서 관측된 실측 거리
-        // predicted.x / predicted.y: particle과 landmark 좌표 사이 이론상의 가리 
-        const double error_x = predicted_x - observation.x;
-
-        const double error_y = predicted_y - observation.y;
-
-        const double distance_squared = error_x * error_x + error_y * error_y;
-
-        // 가장 가까운 동일 종류 Landmark 선택
-        min_distance_squared = std::min(min_distance_squared, distance_squared);
-    }
-
-    // 일치하는 종류의 Landmark가 없는 경우
-    if (min_distance_squared == std::numeric_limits<double>::max())
-    {
-        return 1e-12;
-    }
-
-    // Gaussian likelihood
     const double sigma_squared = sensor_sigma_ * sensor_sigma_;
+    const double gate_squared = 9.0 * sigma_squared; // 3시그마 밖의 관측은 미매칭 처리
 
-    //해당 Particle이 Vision에서 관측한 Landmark 위치를 얼마나 잘 설명하는지 나타내는 가능도 반환
-    return std::exp(-min_distance_squared / (2.0 * sigma_squared));
+    // 헝가리안 알고리즘의 0번 열은 탐색 시작점
+    // 마지막 열은 여러 검출이 공유할 수 있는 미매칭 선택지
+    constexpr std::size_t unmatched = std::tuple_size_v<decltype(landmarks_)> + 1;
+    constexpr std::size_t columns = unmatched + 1;
+    std::array<std::size_t, columns> owner{};
+    std::array<double, columns> column_potential{};
+    std::vector<double> row_potential(observation.detections.size() + 1, 0.0);
+
+    for (std::size_t row = 1; row <= observation.detections.size(); ++row)
+    {
+        owner[0] = row;
+        std::size_t column = 0;
+        std::array<bool, columns> visited{};
+        std::array<std::size_t, columns> previous{};
+        std::array<double, columns> slack;
+        slack.fill(std::numeric_limits<double>::infinity());
+
+        // 이미 배정된 점도 기존 검출의 대체 후보까지 비교해 재배정할 수 있음
+        do
+        {
+            visited[column] = true;
+            const auto current = owner[column];
+            const auto& detection = observation.detections[current - 1];
+            const double confidence = std::clamp<double>(detection.confidence, 0.0, 1.0);
+            const double world_x = particle.x + cos_yaw * detection.x - sin_yaw * detection.y;
+            const double world_y = particle.y + sin_yaw * detection.x + cos_yaw * detection.y;
+
+            // 미매칭 비용을 기준(0)으로 두고 매칭으로 줄어드는 비용만 반영한다.
+            const double unmatched_cost = -row_potential[current];
+            if (unmatched_cost < slack[unmatched])
+            {
+                slack[unmatched] = unmatched_cost;
+                previous[unmatched] = column;
+            }
+
+            std::size_t next = unmatched;
+            for (std::size_t candidate = 1; candidate < unmatched; ++candidate)
+            {
+                if (visited[candidate])
+                    continue;
+
+                const auto& landmark = landmarks_[candidate - 1];
+                if (landmark.type == detection.type && confidence > 0.0)
+                {
+                    const double dx = world_x - landmark.x;
+                    const double dy = world_y - landmark.y;
+                    const double error_squared = dx * dx + dy * dy;
+                    if (error_squared < gate_squared)
+                    {
+                        const double cost = confidence * (error_squared - gate_squared);
+                        const double reduced = cost - row_potential[current] - column_potential[candidate];
+                        if (reduced < slack[candidate])
+                        {
+                            slack[candidate] = reduced;
+                            previous[candidate] = column;
+                        }
+                    }
+                }
+                if (slack[candidate] < slack[next])
+                    next = candidate;
+            }
+
+            const double delta = slack[next];
+            for (std::size_t j = 0; j < columns; ++j)
+            {
+                if (visited[j])
+                {
+                    row_potential[owner[j]] += delta;
+                    column_potential[j] -= delta;
+                }
+                else
+                {
+                    slack[j] -= delta;
+                }
+            }
+            column = next;
+        } while (owner[column] != 0);
+
+        // 경로를 거꾸로 따라가며 실제 지도 점에만 소유자를 기록
+        if (column == unmatched)
+            column = previous[unmatched];
+        while (column != 0)
+        {
+            owner[column] = owner[previous[column]];
+            column = previous[column];
+        }
+    }
+
+    // 0번 열의 퍼텐셜은 최소 비용의 음수임. 공통 미매칭 비용은 정규화 시 상쇄
+    return column_potential[0] / (2.0 * sigma_squared);
 }
 
-
-// Calculate Particle Weights
-// calculateLandmarkLikehood에서 받아온 값(가능도)으로 각 particle 별로 가중치 계산
-// ========================================
+// 프레임별 로그 가능도를 파티클 가중치로 정규화
 void MCL::calculateWeights(const VisionObservation& observation)
 {
     // 정상적인 관측 데이터가 아니면 계산하지 않음
@@ -328,23 +364,7 @@ void MCL::calculateWeights(const VisionObservation& observation)
     // 각 Particle의 Log Weight 계산
     for (const auto& particle : initialized_particles)
     {
-        // 일반 가중치 계산 X -> 로그 가중치 계산
-        // 로그 가중치 장점: 일반 가중치는 계속 돌리다보면 
-        // 최종 가중치는 나중에 일반 가중치로 다시 변환함
-        double log_weight = 0.0;
-
-        for (const auto& detection : observation.detections)
-        {
-            const double likelihood = calculateLandmarkLikelihood(particle, detection);
-
-            // Confidence를 likelihood에 반영
-            const double confidence = std::clamp(static_cast<double>(detection.confidence), 0.0, 1.0);
-
-            if (confidence > 0.0)
-            {
-                log_weight += confidence * std::log(std::max(likelihood, 1e-12));
-            }
-        }
+        const double log_weight = calculateFrameLogLikelihood(particle, observation);
 
         // 로그 가중치 메모리에 저장 
         log_weights.push_back(log_weight);

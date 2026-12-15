@@ -7,6 +7,7 @@
 #include "particle.hpp"
 #include "robot_state.hpp"
 #include "vision_observation.hpp"
+#include "stadium_info.hpp"
 
 struct MclInitConfig
 {
@@ -51,8 +52,10 @@ private:
     //particle 정보 저장하는 vector
     std::vector<Particle> initialized_particles;
 
-    // Landmark 관측값과 예측값의 오차를 이용한 likelihood 계산
-    double calculateLandmarkLikelihood(const Particle& particle, const LandmarkObservation& observation) const;
+    // 같은 프레임에서 각 지도 점은 최대 한 검출에만 배정한다.
+    std::array<Landmarks, 26> landmarks_;
+    double calculateFrameLogLikelihood(const Particle& particle,
+                                       const VisionObservation& observation) const;
 
     // MCL 파라미터
     double sensor_sigma_;
