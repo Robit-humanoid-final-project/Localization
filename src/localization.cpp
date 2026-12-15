@@ -118,10 +118,12 @@ void LocalizationApp::updateImu()
 // IK 이동량을 미터로 변환해 파티클 위치를 예측하고 화면과 로그를 갱신
 void LocalizationApp::updateOdometry()
 {
-    constexpr double IK_COORD_UNITS_PER_METER = 1000.0;
+    constexpr double IK_COORD_UNITS_PER_METER = 1000.0; // 단위를 미터로 환산하기 위함
     //IkCoordinate에서 받은 원시 이동량
     std::int64_t step_x_raw = 0;
     std::int64_t step_y_raw = 0;
+    float kx = 1.336;
+    float ky = 0; 
     if (ikCoordNode->takeIkUpdate(step_x_raw, step_y_raw))
     {
         odometryLogLines[Ik] =
@@ -130,8 +132,8 @@ void LocalizationApp::updateOdometry()
                 .arg(step_y_raw);
 
         OdometryMove move{};
-        move.dx = static_cast<double>(step_x_raw) / IK_COORD_UNITS_PER_METER;
-        move.dy = static_cast<double>(step_y_raw) / IK_COORD_UNITS_PER_METER;
+        move.dx = (static_cast<double>(step_x_raw) / IK_COORD_UNITS_PER_METER) * kx;
+        move.dy = (static_cast<double>(step_y_raw) / IK_COORD_UNITS_PER_METER) * ky;
         move.dyaw = 0.0;
 
         mcl.prediction(move);
