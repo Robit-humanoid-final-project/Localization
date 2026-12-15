@@ -123,7 +123,7 @@ void LocalizationApp::updateOdometry()
     std::int64_t step_x_raw = 0;
     std::int64_t step_y_raw = 0;
     float kx = 1.336;
-    float ky = 0; 
+    float ky = 4.241; 
     if (ikCoordNode->takeIkUpdate(step_x_raw, step_y_raw))
     {
         odometryLogLines[Ik] =
