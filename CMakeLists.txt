@@ -66,4 +66,8 @@ install(DIRECTORY launch
     DESTINATION share/${PROJECT_NAME}
 )
 
+install(PROGRAMS scripts/corrected_camera.py
+    DESTINATION lib/${PROJECT_NAME}
+)
+
 ament_package()
