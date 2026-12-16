@@ -277,6 +277,22 @@ protected:
                 QStringLiteral("L%1").arg(landmark.detection_id));
         }
 
+        // 검정색 G 타입 랜드마크 표시(디버깅용)
+        for (const auto& landmark : observation_.detections)
+        {
+            if (landmark.type != 3)
+                continue;
+
+            const QPointF point = robotToPixel(landmark.x, landmark.y);
+
+            painter.setBrush(QColor(0, 0, 0));
+            painter.setPen(QPen(Qt::black, 1));
+            painter.drawEllipse(point, 8.0, 8.0);
+            painter.drawText(
+                point + QPointF(10.0, -10.0),
+                QStringLiteral("G%1").arg(landmark.detection_id));
+        }
+
         for (const auto& ball : observation_.ball)
         {
             const QPointF point = robotToPixel(ball.x, ball.y);

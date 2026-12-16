@@ -2,3 +2,5 @@
 /build/
 /build_mcl/
 /cmake-build-*/
+/Doxyfile
+/docs/html/
