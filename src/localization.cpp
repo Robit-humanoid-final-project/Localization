@@ -13,10 +13,11 @@ namespace
 enum LogRow { Ik, OdometryPose, VisionYaw, VisionPose };
 
 // YAML 설정을 읽어 파티클 필터를 생성
-MCL loadMcl()
+MCL loadMcl(bool& useTaskplannerMode)
 {
     const auto package = ament_index_cpp::get_package_share_directory("localization");
     const auto config = YAML::LoadFile(package + "/config/localization.yaml")["mcl"];
+    useTaskplannerMode = config["use_taskplanner_mode"].as<bool>(true);
     const auto prediction = config["prediction"];
     const auto resampling = config["resampling"];
     MclInitConfig init;
@@ -45,7 +46,7 @@ MCL loadMcl()
 // MCL과 ROS 노드를 생성 & 지도 표시와 로그를 초기화
 LocalizationApp::LocalizationApp(MainWindow& window)
     : mainWindow(window),
-      mcl(loadMcl()),
+      mcl(loadMcl(useTaskplannerMode)),
       estimatedPose(mcl.estimatePose()),
       gameStateNode(std::make_shared<GameStateSubscriber>()),
       visionNode(std::make_shared<VisionSubscriber>()),
@@ -166,7 +167,7 @@ void LocalizationApp::updateVision()
     {
         const std::int64_t image_ns = newObservation.stamp_sec * 1'000'000'000LL
             + newObservation.stamp_nanosec;
-        if (gameStateNode->allowsVisionCorrection(image_ns))
+        if (!useTaskplannerMode || gameStateNode->allowsVisionCorrection(image_ns))
         {
             correctPose(newObservation, image_ns);
         }

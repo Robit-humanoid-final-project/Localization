@@ -28,6 +28,7 @@ private:
     void publishWorldModel(const VisionObservation& observation);
 
     MainWindow& mainWindow;
+    bool useTaskplannerMode{true};
     MCL mcl;
     RobotPose estimatedPose;
     std::shared_ptr<GameStateSubscriber> gameStateNode;
