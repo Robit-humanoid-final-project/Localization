@@ -15,18 +15,19 @@ from robot_vision.camera_node import CameraNode
 from robot_vision.vision_pipeline import VisionPipeline
 
 
-# Fitted on 609 walking frames. Columns: dp*u, dr*v, dp*v, dr*u, bias.
-COEFFICIENTS = (
-    (0.0859256737, 0.0943617673, -0.139034030, -0.0559980850, -24.4481533),
-    (0.00274709570, -0.0198247155, -0.00625829617, 0.0115269021, -5.61456484),
-)
+# 27 P1-P3 recordings, L/T landmarks in 640x640 letterboxed pixels.
+# Robust fit to matched frame differences (75%) and initial references (25%).
+# Rows are (du, dv), columns are pitch and roll in degrees. Zero tilt has no bias.
+U_PER_DEG = (0.01769386, 1.56680658)
+V_PER_DEG = (-1.07817686, 0.20639334)
+MAX_TILT_DEG = 12.0
 MAX_GAP_NS = 20_000_000
 
 
 def correct_point(point, dp, dr):
     u, v = point
-    features = (dp * u, dr * v, dp * v, dr * u, 1.0)
-    du, dv = (sum(a * b for a, b in zip(row, features)) for row in COEFFICIENTS)
+    du = U_PER_DEG[0] * dp + U_PER_DEG[1] * dr
+    dv = V_PER_DEG[0] * dp + V_PER_DEG[1] * dr
     return u + du, v + dv
 
 
@@ -67,6 +68,11 @@ class CorrectedPipeline(VisionPipeline):
             imu = f"Pitch={pitch:.3f}deg Roll={roll:.3f}deg dt={gap / 1e6:+.2f}ms"
             if abs(gap) > MAX_GAP_NS:
                 reason = "IMU_GAP"
+            else:
+                dp = pitch - self.pitch_zero
+                dr = roll - self.roll_zero
+                if max(abs(dp), abs(dr)) >= MAX_TILT_DEG:
+                    reason = "TILT_OUT_OF_RANGE"
 
         if not result.intersections:
             self.logger.info(f"{imu} SKIPPED(NO_LANDMARK)", throttle_duration_sec=1.0)
@@ -86,7 +92,7 @@ class CorrectedPipeline(VisionPipeline):
             before = item["point"]
             status = f"SKIPPED({reason})"
             if not reason:
-                u, v = correct_point(before, pitch - self.pitch_zero, roll - self.roll_zero)
+                u, v = correct_point(before, dp, dr)
                 if left <= u < right and top <= v < bottom:
                     item["point"] = (u, v)
                     status = "APPLIED"
