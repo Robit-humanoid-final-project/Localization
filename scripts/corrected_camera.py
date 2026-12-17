@@ -52,29 +52,53 @@ class CorrectedPipeline(VisionPipeline):
     def process(self, frame):
         image, stamp = frame
         result = super().process(image)
-        if not result.intersections or stamp <= 0:
-            return result
-
         # Match after inference so samples arriving during inference are available.
         with self.lock:
             sample = min(self.samples, key=lambda s: abs(s[0] - stamp), default=None)
-        if sample is None or abs(sample[0] - stamp) > MAX_GAP_NS:
+        imu = "Pitch=N/A Roll=N/A dt=N/A"
+        reason = ""
+        if stamp <= 0:
+            reason = "INVALID_STAMP"
+        elif sample is None:
+            reason = "NO_IMU"
+        else:
+            imu_stamp, pitch, roll = sample
+            gap = imu_stamp - stamp
+            imu = f"Pitch={pitch:.3f}deg Roll={roll:.3f}deg dt={gap / 1e6:+.2f}ms"
+            if abs(gap) > MAX_GAP_NS:
+                reason = "IMU_GAP"
+
+        if not result.intersections:
+            self.logger.info(f"{imu} SKIPPED(NO_LANDMARK)", throttle_duration_sec=1.0)
+            return result
+        if reason in ("NO_IMU", "IMU_GAP"):
             self.logger.warning(
                 "No /bridge sample within 20 ms, using original landmark pixels",
                 throttle_duration_sec=5.0,
             )
-            return result
 
-        dp = sample[1] - self.pitch_zero
-        dr = sample[2] - self.roll_zero
         left, top = result.letterbox_pad
         height, width = image.shape[:2]
         right = left + int(width * result.letterbox_scale)
         bottom = top + int(height * result.letterbox_scale)
-        for item in result.intersections:
-            u, v = correct_point(item["point"], dp, dr)
-            if left <= u < right and top <= v < bottom:
-                item["point"] = (u, v)
+        logs = []
+        for index, item in enumerate(result.intersections, start=1):
+            before = item["point"]
+            status = f"SKIPPED({reason})"
+            if not reason:
+                u, v = correct_point(before, pitch - self.pitch_zero, roll - self.roll_zero)
+                if left <= u < right and top <= v < bottom:
+                    item["point"] = (u, v)
+                    status = "APPLIED"
+                else:
+                    status = "SKIPPED(OUT_OF_BOUNDS)"
+            after = item["point"]
+            label = self.detector.class_names[item["class_id"]]
+            logs.append(
+                f"[{label} #{index}] Before=({before[0]:.2f},{before[1]:.2f}) "
+                f"After=({after[0]:.2f},{after[1]:.2f}) {status}"
+            )
+        self.logger.info(f"{imu} " + " | ".join(logs))
         return result
 
 
