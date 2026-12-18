@@ -6,26 +6,56 @@
 #include <ament_index_cpp/get_package_share_directory.hpp>
 #include <yaml-cpp/yaml.h>
 #include <cmath>
+#include <stdexcept>
+#include <string>
 #include <thread>
 
 namespace
 {
 enum LogRow { Ik, OdometryPose, VisionYaw, VisionPose };
 
+int loadRobotId()
+{
+    const auto path = ament_index_cpp::get_package_share_directory("task_planner") + "/config/robot_id.yaml";
+    try {
+        const auto config = YAML::LoadFile(path);
+        return config["/**"]["ros__parameters"]["robot_id"].as<int>();
+    } catch (const YAML::Exception& e) {
+        throw std::runtime_error(path + " [/**.ros__parameters.robot_id]: " + e.what());
+    }
+}
+
 // YAML 설정을 읽어 파티클 필터를 생성
 MCL loadMcl(bool& useTaskplannerMode)
 {
     const auto package = ament_index_cpp::get_package_share_directory("localization");
-    const auto config = YAML::LoadFile(package + "/config/localization.yaml")["mcl"];
+    const auto path = package + "/config/localization.yaml";
+    const auto config = YAML::LoadFile(path)["mcl"];
     useTaskplannerMode = config["use_taskplanner_mode"].as<bool>(true);
     const auto prediction = config["prediction"];
     const auto resampling = config["resampling"];
     MclInitConfig init;
     const auto initNode = config["init"];
     init.mode      = initNode["mode"].as<bool>();
-    init.x         = initNode["x"].as<double>();
-    init.y         = initNode["y"].as<double>();
-    init.yaw       = initNode["yaw"].as<double>();
+    //init.mode == true 일 때 robot id 별로 시작 위치 정의
+    if (init.mode) {
+        const auto id = std::to_string(loadRobotId());
+        const auto posePath = path + " [mcl.init.poses." + id + "]";
+        const auto poses = initNode["poses"];
+        if (!poses.IsMap() || !poses[id] || !poses[id].IsMap())
+            throw std::runtime_error(posePath + ": 시작 위치가 없습니다.");
+
+        const auto pose = poses[id];
+        auto coordinate = [&](const char* key) {
+            const double value = pose[key].as<double>(NAN);
+            if (!std::isfinite(value))
+                throw std::runtime_error(posePath + "." + key + ": 유한한 수를 입력하세요.");
+            return value;
+        };
+        init.x = coordinate("x");
+        init.y = coordinate("y");
+        init.yaw = coordinate("yaw");
+    }
     init.sigma_x   = initNode["sigma_x"].as<double>();
     init.sigma_y   = initNode["sigma_y"].as<double>();
     init.sigma_yaw = initNode["sigma_yaw"].as<double>();

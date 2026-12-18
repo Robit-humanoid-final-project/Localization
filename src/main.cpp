@@ -3,6 +3,7 @@
 
 #include <QApplication>
 #include <QDebug>
+#include <exception>
 #include <rclcpp/rclcpp.hpp>
 
 int main(int argc, char* argv[])
@@ -16,8 +17,13 @@ int main(int argc, char* argv[])
     }
 
     rclcpp::init(0, nullptr);
-    LocalizationApp localization(window);
-    const int result = localization.run(app);
+    int result = 1;
+    try {
+        LocalizationApp localization(window);
+        result = localization.run(app);
+    } catch (const std::exception& e) {
+        qCritical() << e.what();
+    }
     rclcpp::shutdown();
     return result;
 }
