@@ -1,0 +1,8 @@
+<launch>
+  <include file="$(find-pkg-share insta360_usb_cam)/launch/usb_cam.launch.py"/>
+  <include file="$(find-pkg-share localization)/launch/corrected_vision.launch.py"/>
+  <include file="$(find-pkg-share robit_navigation)/launch/robot.launch.py"/>
+  <include file="$(find-pkg-share gamecontroller)/launch/gamecontroller.launch.py"/>
+  <include file="$(find-pkg-share task_planner)/launch/task_planner.launch.py"/>
+  <node pkg="udp" exec="udp_node" output="screen"/>
+</launch>
