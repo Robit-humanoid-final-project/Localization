@@ -13,11 +13,12 @@ namespace
 enum LogRow { Ik, OdometryPose, VisionYaw, VisionPose };
 
 // YAML 설정을 읽어 파티클 필터를 생성
-MCL loadMcl(bool& useTaskplannerMode)
+MCL loadMcl(bool& useTaskplannerMode, bool& middleLineOver)
 {
     const auto package = ament_index_cpp::get_package_share_directory("localization");
     const auto config = YAML::LoadFile(package + "/config/localization.yaml")["mcl"];
     useTaskplannerMode = config["use_taskplanner_mode"].as<bool>(true);
+    middleLineOver = config["middle_line_over"].as<bool>(false);
     const auto prediction = config["prediction"];
     const auto resampling = config["resampling"];
     MclInitConfig init;
@@ -46,7 +47,7 @@ MCL loadMcl(bool& useTaskplannerMode)
 // MCL과 ROS 노드를 생성 & 지도 표시와 로그를 초기화
 LocalizationApp::LocalizationApp(MainWindow& window)
     : mainWindow(window),
-      mcl(loadMcl(useTaskplannerMode)),
+      mcl(loadMcl(useTaskplannerMode, middleLineOver)),
       estimatedPose(mcl.estimatePose()),
       gameStateNode(std::make_shared<GameStateSubscriber>()),
       visionNode(std::make_shared<VisionSubscriber>()),
@@ -87,6 +88,7 @@ int LocalizationApp::run(QApplication& app)
     QObject::connect(&timer, &QTimer::timeout, &app, [this]() {
         updateImu();
         updateOdometry();
+        updateMiddleLineState();
         updateVision();
     });
     timer.start(50);
@@ -152,6 +154,37 @@ void LocalizationApp::updateOdometry()
     }
 }
 
+// 상대 진영에 연속 3초 머물면 Playing 종료까지 비전 보정 허용
+void LocalizationApp::updateMiddleLineState()
+{
+    if (!middleLineOver)
+        return;
+
+    if (!gameStateNode->isPlaying())
+    {
+        mclEnabled = false;
+        startTime = -1.0;
+        return;
+    }
+
+    if (mclEnabled)
+        return;
+
+    if (estimatedPose.x > 0.0)
+    {
+        const double now = gameStateNode->now().seconds();
+        if (startTime < 0.0)
+            startTime = now;
+
+        if (now - startTime >= 3.0)
+            mclEnabled = true;
+    }
+    else
+    {
+        startTime = -1.0;
+    }
+}
+
 // 유효한 새 랜드마크로 자세를 보정하고 최신 비전 관측으로 화면과 월드 모델을 갱신
 void LocalizationApp::updateVision()
 {
@@ -167,7 +200,10 @@ void LocalizationApp::updateVision()
     {
         const std::int64_t image_ns = newObservation.stamp_sec * 1'000'000'000LL
             + newObservation.stamp_nanosec;
-        if (!useTaskplannerMode || gameStateNode->allowsVisionCorrection(image_ns))
+        const bool allowCorrection = middleLineOver
+            ? mclEnabled
+            : (!useTaskplannerMode || gameStateNode->allowsVisionCorrection(image_ns));
+        if (allowCorrection)
         {
             correctPose(newObservation, image_ns);
         }

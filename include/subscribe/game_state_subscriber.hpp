@@ -10,6 +10,7 @@ class GameStateSubscriber : public rclcpp::Node
 {
 public:
     GameStateSubscriber();
+    bool isPlaying() const;
     bool allowsVisionCorrection(std::int64_t image_stamp_ns) const;
 
 private:

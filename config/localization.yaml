@@ -1,5 +1,6 @@
 mcl:
   use_taskplanner_mode: true  # true: Playing에서만 비전 보정 / false: 모드와 무관하게 비전 보정
+  middle_line_over: true       # Playing 중 x > 0을 3초 유지하면 비전 보정 시작
   init:
     mode: true                  # true: 로봇을 시작 위치에 두고 시작 / false: 로봇을 아무 곳에 두고 시작
     x: -1.0                      # 로봇 시작 위치 x
