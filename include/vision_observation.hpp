@@ -13,6 +13,7 @@ struct LandmarkObservation
     float confidence = 0.0; // topic: 검출 신뢰도
     float x = 0.0; // topic: 로봇 기준 전방 거리
     float y = 0.0; // topic: 로봇 기준 좌측 거리
+    double sigma = 0.0; // MCL에서 계산한 관측 표준편차 (m)
 };
 
 //Ball

@@ -26,6 +26,11 @@ void GameStateSubscriber::onGameState(const GameStateMsg& msg)
     }
 }
 
+bool GameStateSubscriber::isPlaying() const
+{
+    return playing_since_ns_.load() != NOT_PLAYING;
+}
+
 bool GameStateSubscriber::allowsVisionCorrection(std::int64_t image_stamp_ns) const
 {
     const auto playing_since_ns = playing_since_ns_.load();

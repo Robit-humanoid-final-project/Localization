@@ -23,12 +23,16 @@ public:
 private:
     void updateImu();
     void updateOdometry();
+    void updateMiddleLineState();
     void updateVision();
     void correctPose(const VisionObservation& observation, std::int64_t image_ns);
     void publishWorldModel(const VisionObservation& observation);
 
     MainWindow& mainWindow;
     bool useTaskplannerMode{true};
+    bool middleLineOver{false};
+    bool mclEnabled{false};
+    double startTime{-1.0};
     MCL mcl;
     RobotPose estimatedPose;
     std::shared_ptr<GameStateSubscriber> gameStateNode;

@@ -1,5 +1,6 @@
 mcl:
   use_taskplanner_mode: true  # true: Playing에서만 비전 보정 / false: 모드와 무관하게 비전 보정
+  middle_line_over: true       # Playing 중 x > 0을 3초 유지하면 비전 보정 시작
   init:
     mode: true                  # true: 로봇을 시작 위치에 두고 시작(robot1,2 별개로) / false: 로봇을 아무 곳에 두고 시작
     poses:                      # robot_id별 시작 위치, yaw 단위: rad
@@ -11,9 +12,35 @@ mcl:
 
   particle_count: 2000
 
-  # 센서 측정 오차의 표준편차
-  # 실제 Vision 측정 오차에 따라 추후 조정
+  # 고정 sensor sigma
   sensor_sigma: 0.2
+
+  # 보정 전 Vision 전방 X 범위, 이 범위를 벗어나면 고정 sigma 사용
+  vision_x_range:
+    L: {min: 0.97, max: 2.82}
+    T: {min: 1.03, max: 3.60}
+    X: {min: 0.41, max: 0.72}
+
+  # 좌표 보정
+  coordinate_correction:
+    enabled: true # true: 좌표 보정 ON / false: 좌표 보정 OFF
+
+    # x' = x / (a - b * x), y' = c * y + d
+    L: {enabled: true, a: 1.072132, b: 0.093026, c: 1.080043, d: 0.036156}
+
+    # x' = x / (a - b * x), y' = y + c * x + d
+    T: {enabled: true, a: 1.115031, b: 0.088377, c: 0.031631, d: -0.016465}
+
+    # x' = x + a, y' = c * y + d
+    X: {enabled: true, a: 0.095400, c: 1.393533, d: 0.031571}
+
+  # σ = max(min_sigma, k * x). 좌표 보정이 켜져 있으면 보정 후 x 사용
+  variable_sigma:
+    enabled: true # true: 가변 sigma ON / false: 고정 sigma 사용
+    min_sigma: 0.02
+    L: {enabled: true, k: 0.022436}
+    T: {enabled: true, k: 0.023640}
+    X: {enabled: true, k: 0.073137}
 
   # Motion Noise
   # 값이 크면 급격한 이동 추격 가능
