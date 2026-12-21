@@ -4,8 +4,7 @@
 #include "publish/world_model_publisher.hpp"
 
 WorldModelPublisher::WorldModelPublisher()
-    : Node("world_model_publisher"), 
-      last_object_publish_time_(this->now())
+    : Node("world_model_publisher")
 {
     publisher_ = this->create_publisher<humanoid_interfaces::msg::WorldModel>(
         "/world_model",
@@ -15,28 +14,22 @@ WorldModelPublisher::WorldModelPublisher()
 
 void WorldModelPublisher::publishWorldModel(double robot_x, double robot_y, double robot_yaw, bool ball_detected, double ball_x, double ball_y, const std::vector<std::pair<double, double>>& obstacles)
 {
-    // 현재 시간
-    rclcpp::Time current_time = this->now();
 
-    if ((current_time - last_object_publish_time_).seconds() >= 3.0)
-    {
-        ball_detected_ = ball_detected;
-        ball_x_ = ball_x;
-        ball_y_ = ball_y;
+    ball_detected_ = ball_detected;
+    ball_x_ = ball_x;
+    ball_y_ = ball_y;
 
         obstacles_.clear();
 
-        for (const auto& obstacle : obstacles)
-        {
-            geometry_msgs::msg::Point point;
-            point.x = obstacle.first;
-            point.y = obstacle.second;
+    for (const auto& obstacle : obstacles)
+    {
+        geometry_msgs::msg::Point point;
+        point.x = obstacle.first;
+        point.y = obstacle.second;
 
-            obstacles_.push_back(point);
-        }
-
-        last_object_publish_time_ = current_time;
+        obstacles_.push_back(point);
     }
+    
 
     humanoid_interfaces::msg::WorldModel msg;
 

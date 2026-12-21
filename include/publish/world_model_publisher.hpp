@@ -21,7 +21,6 @@ public:
 
 private:
     rclcpp::Publisher<humanoid_interfaces::msg::WorldModel>::SharedPtr publisher_;
-    rclcpp::Time last_object_publish_time_;
 
     bool ball_detected_ = false;
 
