@@ -12,18 +12,18 @@ mcl:
 
   particle_count: 2000
 
-  # 고정 σ (m). G, 가변 σ 비활성화, 측정 범위 밖에서 사용
+  # 고정 sensor sigma
   sensor_sigma: 0.2
 
-  # 보정 전 Vision 전방 X 범위 (m). 좌표 보정과 가변 σ에 공통 적용
+  # 보정 전 Vision 전방 X 범위, 이 범위를 벗어나면 고정 sigma 사용
   vision_x_range:
     L: {min: 0.97, max: 2.82}
     T: {min: 1.03, max: 3.60}
     X: {min: 0.41, max: 0.72}
 
-  # 좌표 보정 (m). 모든 식의 x, y는 Vision 원본 좌표
+  # 좌표 보정
   coordinate_correction:
-    enabled: true
+    enabled: true # true: 좌표 보정 ON / false: 좌표 보정 OFF
 
     # x' = x / (a - b * x), y' = c * y + d
     L: {enabled: true, a: 1.072132, b: 0.093026, c: 1.080043, d: 0.036156}
@@ -36,7 +36,7 @@ mcl:
 
   # σ = max(min_sigma, k * x). 좌표 보정이 켜져 있으면 보정 후 x 사용
   variable_sigma:
-    enabled: true
+    enabled: true # true: 가변 sigma ON / false: 고정 sigma 사용
     min_sigma: 0.02
     L: {enabled: true, k: 0.022436}
     T: {enabled: true, k: 0.023640}
