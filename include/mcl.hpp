@@ -1,6 +1,7 @@
 #ifndef MCL_HPP
 #define MCL_HPP
 
+#include <array>
 #include <cstddef>
 #include <vector>
 
@@ -16,6 +17,22 @@ struct MclInitConfig
     double sigma_x = 0.2, sigma_y = 0.2, sigma_yaw = 0.05;
 };
 
+struct LandmarkConfig
+{
+    double min_x = 0.0;
+    double max_x = 0.0;
+    bool correct_coordinates = false;
+    double a = 0.0, b = 0.0, c = 0.0, d = 0.0;
+    bool variable_sigma = false;
+    double k = 0.0;
+};
+
+struct ObservationConfig
+{
+    double min_sigma = 0.02;
+    std::array<LandmarkConfig, 3> landmarks{}; // Vision type 순서 L, T, X
+};
+
 class MCL
 {
 public:
@@ -28,7 +45,8 @@ public:
         double roughening_x,
         double roughening_y,
         double roughening_yaw,
-        const MclInitConfig& init
+        const MclInitConfig& init,
+        const ObservationConfig& observation_config = {}
     );
 
     void setYawFromImu(double world_yaw);
@@ -54,8 +72,9 @@ private:
 
     // 같은 프레임에서 각 지도 점은 최대 한 검출에만 배정한다.
     std::array<Landmarks, 26> landmarks_;
-    double calculateFrameLogLikelihood(const Particle& particle,
-                                       const VisionObservation& observation) const;
+    ObservationConfig observation_config_;
+    void prepareLandmark(LandmarkObservation& landmark) const;
+    double calculateFrameLogLikelihood(const Particle& particle, const VisionObservation& observation) const;
 
     // MCL 파라미터
     double sensor_sigma_;

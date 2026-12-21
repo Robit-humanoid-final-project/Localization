@@ -6,11 +6,72 @@
 #include <ament_index_cpp/get_package_share_directory.hpp>
 #include <yaml-cpp/yaml.h>
 #include <cmath>
+#include <stdexcept>
+#include <string>
 #include <thread>
 
 namespace
 {
 enum LogRow { Ik, OdometryPose, VisionYaw, VisionPose };
+
+ObservationConfig loadObservationConfig(const YAML::Node& config)
+{
+    ObservationConfig result;
+    const auto correction = config["coordinate_correction"];
+    const auto sigma = config["variable_sigma"];
+    const bool useCorrection = correction && correction["enabled"].as<bool>();
+    const bool useVariableSigma = sigma && sigma["enabled"].as<bool>();
+    if (!useCorrection && !useVariableSigma)
+        return result;
+
+    if (useVariableSigma)
+    {
+        result.min_sigma = sigma["min_sigma"].as<double>();
+        if (!std::isfinite(result.min_sigma) || result.min_sigma <= 0.0)
+            throw std::runtime_error("variable_sigma.min_sigma는 양수여야 합니다.");
+    }
+
+    const std::array<std::string, 3> names = {"L", "T", "X"};
+    for (std::size_t type = 0; type < names.size(); ++type)
+    {
+        const auto& name = names[type];
+        auto& settings = result.landmarks[type];
+        settings.correct_coordinates = useCorrection && correction[name]["enabled"].as<bool>();
+        settings.variable_sigma = useVariableSigma && sigma[name]["enabled"].as<bool>();
+        if (!settings.correct_coordinates && !settings.variable_sigma)
+            continue;
+
+        const auto range = config["vision_x_range"][name];
+        settings.min_x = range["min"].as<double>();
+        settings.max_x = range["max"].as<double>();
+        if (!std::isfinite(settings.min_x) || !std::isfinite(settings.max_x) || settings.min_x < 0 || settings.min_x >= settings.max_x)
+            throw std::runtime_error("vision_x_range." + name + " 범위를 확인하세요.");
+
+        if (settings.correct_coordinates)
+        {
+            const auto node = correction[name];
+            settings.a = node["a"].as<double>();
+            settings.b = name == "X" ? 0.0 : node["b"].as<double>();
+            settings.c = node["c"].as<double>();
+            settings.d = node["d"].as<double>();
+            if (!std::isfinite(settings.a) || !std::isfinite(settings.b) || !std::isfinite(settings.c) || !std::isfinite(settings.d))
+                throw std::runtime_error("coordinate_correction." + name + " 계수를 확인하세요.");
+
+            // L, T 보정식의 분모가 측정 범위 전체에서 양수인지 확인
+            const double minDenominator = settings.a - std::max(settings.b * settings.min_x, settings.b * settings.max_x);
+            if (name != "X" && minDenominator <= 1e-6)
+                throw std::runtime_error("coordinate_correction." + name + " 보정식의 분모가 너무 작습니다.");
+        }
+
+        if (settings.variable_sigma)
+        {
+            settings.k = sigma[name]["k"].as<double>();
+            if (!std::isfinite(settings.k) || settings.k <= 0.0)
+                throw std::runtime_error("variable_sigma." + name + ".k는 양수여야 합니다.");
+        }
+    }
+    return result;
+}
 
 // YAML 설정을 읽어 파티클 필터를 생성
 MCL loadMcl(bool& useTaskplannerMode, bool& middleLineOver)
@@ -31,16 +92,18 @@ MCL loadMcl(bool& useTaskplannerMode, bool& middleLineOver)
     init.sigma_y   = initNode["sigma_y"].as<double>();
     init.sigma_yaw = initNode["sigma_yaw"].as<double>();
 
-    return MCL(
-        config["particle_count"].as<std::size_t>(),
-        config["sensor_sigma"].as<double>(),
-        prediction["noise_x"].as<double>(),
-        prediction["noise_y"].as<double>(),
-        prediction["noise_yaw"].as<double>(),
-        resampling["roughening_x"].as<double>(),
-        resampling["roughening_y"].as<double>(),
-        resampling["roughening_yaw"].as<double>(),
-        init);
+    const double sensorSigma = config["sensor_sigma"].as<double>();
+    if (!std::isfinite(sensorSigma) || sensorSigma <= 0.0)
+        throw std::runtime_error("sensor_sigma는 양수여야 합니다.");
+
+    const auto particleCount = config["particle_count"].as<std::size_t>();
+    const auto noiseX = prediction["noise_x"].as<double>();
+    const auto noiseY = prediction["noise_y"].as<double>();
+    const auto noiseYaw = prediction["noise_yaw"].as<double>();
+    const auto rougheningX = resampling["roughening_x"].as<double>();
+    const auto rougheningY = resampling["roughening_y"].as<double>();
+    const auto rougheningYaw = resampling["roughening_yaw"].as<double>();
+    return MCL(particleCount, sensorSigma, noiseX, noiseY, noiseYaw, rougheningX, rougheningY, rougheningYaw, init, loadObservationConfig(config));
 }
 }
 

@@ -12,9 +12,35 @@ mcl:
 
   particle_count: 2000
 
-  # 센서 측정 오차의 표준편차
-  # 실제 Vision 측정 오차에 따라 추후 조정
+  # 고정 σ (m). G, 가변 σ 비활성화, 측정 범위 밖에서 사용
   sensor_sigma: 0.2
+
+  # 보정 전 Vision 전방 X 범위 (m). 좌표 보정과 가변 σ에 공통 적용
+  vision_x_range:
+    L: {min: 0.97, max: 2.82}
+    T: {min: 1.03, max: 3.60}
+    X: {min: 0.41, max: 0.72}
+
+  # 좌표 보정 (m). 모든 식의 x, y는 Vision 원본 좌표
+  coordinate_correction:
+    enabled: true
+
+    # x' = x / (a - b * x), y' = c * y + d
+    L: {enabled: true, a: 1.072132, b: 0.093026, c: 1.080043, d: 0.036156}
+
+    # x' = x / (a - b * x), y' = y + c * x + d
+    T: {enabled: true, a: 1.115031, b: 0.088377, c: 0.031631, d: -0.016465}
+
+    # x' = x + a, y' = c * y + d
+    X: {enabled: true, a: 0.095400, c: 1.393533, d: 0.031571}
+
+  # σ = max(min_sigma, k * x). 좌표 보정이 켜져 있으면 보정 후 x 사용
+  variable_sigma:
+    enabled: true
+    min_sigma: 0.02
+    L: {enabled: true, k: 0.022436}
+    T: {enabled: true, k: 0.023640}
+    X: {enabled: true, k: 0.073137}
 
   # Motion Noise
   # 값이 크면 급격한 이동 추격 가능

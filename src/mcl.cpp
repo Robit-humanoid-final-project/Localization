@@ -9,7 +9,6 @@
 #include <utility>
 
 // 생성자
-// ========================================
 MCL::MCL(
     std::size_t particle_count,
     double sensor_sigma,
@@ -19,9 +18,11 @@ MCL::MCL(
     double roughening_x,
     double roughening_y,
     double roughening_yaw,
-    const MclInitConfig& init
+    const MclInitConfig& init,
+    const ObservationConfig& observation_config
 )
-    : sensor_sigma_(sensor_sigma),
+    : observation_config_(observation_config),
+      sensor_sigma_(sensor_sigma),
       noise_x_(noise_x),
       noise_y_(noise_y),
       noise_yaw_(noise_yaw),
@@ -41,7 +42,6 @@ MCL::MCL(
 }
 
 // initialize된 particle 반환
-// ========================================
 const std::vector<Particle>& MCL::getParticles() const
 {
     return initialized_particles;
@@ -59,7 +59,6 @@ void MCL::setYawFromImu(double world_yaw)
     }
 }
 // prediction
-//=====================================
 void MCL::prediction(const OdometryMove& move)
 {
 
@@ -76,7 +75,6 @@ void MCL::prediction(const OdometryMove& move)
     std::normal_distribution<double> noise_yaw(0.0, noise_yaw_);
 
     //initialized_particles 간접 참조
-    //========================================
     for(auto& particle : initialized_particles)
     {
         // Particle마다 독립적인 이동 노이즈 생성
@@ -115,7 +113,6 @@ void MCL::prediction(const OdometryMove& move)
 }
 
 // resampling: 가중치 높은 파티클 좌표에 복제
-//===========================
 void MCL::resample()
 {
     if(initialized_particles.empty())
@@ -160,7 +157,6 @@ void MCL::resample()
     const double start = distribution(generator);
 
     // 3. Particle 선택
-    // ========================
     std::size_t index = 0;
 
     for (std::size_t i = 0; i < N; ++i)
@@ -246,14 +242,47 @@ RobotPose MCL::estimatePose() const
     return estimated_pose;
 }
 
+// 파티클 계산 전에 검출마다 한 번만 좌표와 σ를 결정한다.
+void MCL::prepareLandmark(LandmarkObservation& landmark) const
+{
+    landmark.sigma = sensor_sigma_;
+    if (landmark.type >= observation_config_.landmarks.size())
+        return;
+
+    const auto& config = observation_config_.landmarks[landmark.type];
+    const double x = landmark.x;
+    const double y = landmark.y;
+    if (!std::isfinite(x) || !std::isfinite(y) || x < config.min_x || x > config.max_x)
+        return;
+
+    if (config.correct_coordinates)
+    {
+        switch (landmark.type)
+        {
+            case 0: // L
+                landmark.x = x / (config.a - config.b * x);
+                landmark.y = config.c * y + config.d;
+                break;
+            case 1: // T의 y 보정에는 원본 x 사용
+                landmark.x = x / (config.a - config.b * x);
+                landmark.y = y + config.c * x + config.d;
+                break;
+            case 2: // X
+                landmark.x = x + config.a;
+                landmark.y = config.c * y + config.d;
+                break;
+        }
+    }
+
+    if (config.variable_sigma)
+        landmark.sigma = std::max(observation_config_.min_sigma, config.k * landmark.x);
+}
+
 // 한 파티클에서 프레임 전체의 일대일 매칭 비용을 최소화한다.
-double MCL::calculateFrameLogLikelihood(const Particle& particle,
-                                        const VisionObservation& observation) const
+double MCL::calculateFrameLogLikelihood(const Particle& particle, const VisionObservation& observation) const
 {
     const double cos_yaw = std::cos(particle.yaw);
     const double sin_yaw = std::sin(particle.yaw);
-    const double sigma_squared = sensor_sigma_ * sensor_sigma_;
-    const double gate_squared = 9.0 * sigma_squared; // 3시그마 밖의 관측은 미매칭 처리
 
     // 헝가리안 알고리즘의 0번 열은 탐색 시작점
     // 마지막 열은 여러 검출이 공유할 수 있는 미매칭 선택지
@@ -278,6 +307,8 @@ double MCL::calculateFrameLogLikelihood(const Particle& particle,
             visited[column] = true;
             const auto current = owner[column];
             const auto& detection = observation.detections[current - 1];
+            const double sigma_squared = detection.sigma * detection.sigma;
+            const double gate_squared = 9.0 * sigma_squared; // 검출별 3σ 매칭 범위
             const double confidence = std::clamp<double>(detection.confidence, 0.0, 1.0);
             const double world_x = particle.x + cos_yaw * detection.x - sin_yaw * detection.y;
             const double world_y = particle.y + sin_yaw * detection.x + cos_yaw * detection.y;
@@ -304,7 +335,7 @@ double MCL::calculateFrameLogLikelihood(const Particle& particle,
                     const double error_squared = dx * dx + dy * dy;
                     if (error_squared < gate_squared)
                     {
-                        const double cost = confidence * (error_squared - gate_squared);
+                        const double cost = confidence * (error_squared - gate_squared) / (2.0 * sigma_squared);
                         const double reduced = cost - row_potential[current] - column_potential[candidate];
                         if (reduced < slack[candidate])
                         {
@@ -344,7 +375,7 @@ double MCL::calculateFrameLogLikelihood(const Particle& particle,
     }
 
     // 0번 열의 퍼텐셜은 최소 비용의 음수임. 공통 미매칭 비용은 정규화 시 상쇄
-    return column_potential[0] / (2.0 * sigma_squared);
+    return column_potential[0];
 }
 
 // 프레임별 로그 가능도를 파티클 가중치로 정규화
@@ -356,6 +387,10 @@ void MCL::calculateWeights(const VisionObservation& observation)
         return;
     }
 
+    VisionObservation corrected = observation;
+    for (auto& landmark : corrected.detections)
+        prepareLandmark(landmark);
+
     std::vector<double> log_weights;
     log_weights.reserve(initialized_particles.size()); //reserve: 메모리 미리 할당
 
@@ -364,7 +399,7 @@ void MCL::calculateWeights(const VisionObservation& observation)
     // 각 Particle의 Log Weight 계산
     for (const auto& particle : initialized_particles)
     {
-        const double log_weight = calculateFrameLogLikelihood(particle, observation);
+        const double log_weight = calculateFrameLogLikelihood(particle, corrected);
 
         // 로그 가중치 메모리에 저장 
         log_weights.push_back(log_weight);
