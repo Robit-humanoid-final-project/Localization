@@ -21,7 +21,9 @@ MCL::MCL(
     const MclInitConfig& init,
     const ObservationConfig& observation_config
 )
-    : observation_config_(observation_config),
+    : init_(init),
+      particle_count_(particle_count),
+      observation_config_(observation_config),
       sensor_sigma_(sensor_sigma),
       noise_x_(noise_x),
       noise_y_(noise_y),
@@ -33,12 +35,18 @@ MCL::MCL(
     definelandmarks(landmarks_);
     if(init.mode == true)
     {
-        initialized_particles = initializeParticlesAround(particle_count, init.x, init.y, init.yaw, init.sigma_x, init.sigma_y, init.sigma_yaw);
+        resetToConfiguredPose();
     }
     else
     {
         initialized_particles = initializeParticles(particle_count);
     }
+}
+
+void MCL::resetToConfiguredPose()
+{
+    initialized_particles = initializeParticlesAround(particle_count_, init_.x, init_.y, init_.yaw,
+                                                      init_.sigma_x, init_.sigma_y, init_.sigma_yaw);
 }
 
 // initialize된 particle 반환

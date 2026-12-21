@@ -1,7 +1,7 @@
 #include "subscribe/game_state_subscriber.hpp"
 
-GameStateSubscriber::GameStateSubscriber()
-    : Node("mcl_game_state_subscriber")
+GameStateSubscriber::GameStateSubscriber(int robot_id)
+    : Node("mcl_game_state_subscriber"), robot_id_(robot_id)
 {
     game_state_subscription_ = create_subscription<GameStateMsg>(
         "gamecontroldata", rclcpp::QoS(10),
@@ -12,6 +12,13 @@ void GameStateSubscriber::onGameState(const GameStateMsg& msg)
 {
     constexpr std::int64_t PLAYING = 3;
     
+    if (msg.robotnum == robot_id_)
+    {
+        if (msg.penalty != last_penalty_ && (msg.penalty == 1 || msg.penalty == 2))
+            reset_requested_.store(true);
+        last_penalty_ = msg.penalty;
+    }
+
     if (msg.state != PLAYING)
     {
         playing_since_ns_.store(NOT_PLAYING);
@@ -24,6 +31,11 @@ void GameStateSubscriber::onGameState(const GameStateMsg& msg)
         playing_since_ns_.store(now().nanoseconds());
         RCLCPP_INFO(get_logger(), "Entered PLAYING");
     }
+}
+
+bool GameStateSubscriber::takeResetRequest()
+{
+    return reset_requested_.exchange(false);
 }
 
 bool GameStateSubscriber::isPlaying() const

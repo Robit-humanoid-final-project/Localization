@@ -49,6 +49,7 @@ public:
         const ObservationConfig& observation_config = {}
     );
 
+    void resetToConfiguredPose();
     void setYawFromImu(double world_yaw);
     // Particle 접근
     const std::vector<Particle>& getParticles() const;
@@ -66,6 +67,8 @@ public:
 
 private:
 
+    MclInitConfig init_;
+    std::size_t particle_count_;
     double imu_yaw_sigma_ = 0.03;
     //particle 정보 저장하는 vector
     std::vector<Particle> initialized_particles;

@@ -85,7 +85,7 @@ ObservationConfig loadObservationConfig(const YAML::Node& config)
 }
 
 // YAML 설정을 읽어 파티클 필터를 생성
-MCL loadMcl(bool& useTaskplannerMode, bool& middleLineOver)
+MCL loadMcl(int robotId, bool& useTaskplannerMode, bool& middleLineOver)
 {
     const auto package = ament_index_cpp::get_package_share_directory("localization");
     const auto path = package + "/config/localization.yaml";
@@ -97,25 +97,22 @@ MCL loadMcl(bool& useTaskplannerMode, bool& middleLineOver)
     MclInitConfig init;
     const auto initNode = config["init"];
     init.mode      = initNode["mode"].as<bool>();
-    //init.mode == true 일 때 robot id 별로 시작 위치 정의
-    if (init.mode) {
-        const auto id = std::to_string(loadRobotId());
-        const auto posePath = path + " [mcl.init.poses." + id + "]";
-        const auto poses = initNode["poses"];
-        if (!poses.IsMap() || !poses[id] || !poses[id].IsMap())
-            throw std::runtime_error(posePath + ": 시작 위치가 없습니다.");
+    const auto id = std::to_string(robotId);
+    const auto posePath = path + " [mcl.init.poses." + id + "]";
+    const auto poses = initNode["poses"];
+    if (!poses.IsMap() || !poses[id] || !poses[id].IsMap())
+        throw std::runtime_error(posePath + ": 시작 위치가 없습니다.");
 
-        const auto pose = poses[id];
-        auto coordinate = [&](const char* key) {
-            const double value = pose[key].as<double>(NAN);
-            if (!std::isfinite(value))
-                throw std::runtime_error(posePath + "." + key + ": 유한한 수를 입력하세요.");
-            return value;
-        };
-        init.x = coordinate("x");
-        init.y = coordinate("y");
-        init.yaw = coordinate("yaw");
-    }
+    const auto pose = poses[id];
+    auto coordinate = [&](const char* key) {
+        const double value = pose[key].as<double>(NAN);
+        if (!std::isfinite(value))
+            throw std::runtime_error(posePath + "." + key + ": 유한한 수를 입력하세요.");
+        return value;
+    };
+    init.x = coordinate("x");
+    init.y = coordinate("y");
+    init.yaw = coordinate("yaw");
     init.sigma_x   = initNode["sigma_x"].as<double>();
     init.sigma_y   = initNode["sigma_y"].as<double>();
     init.sigma_yaw = initNode["sigma_yaw"].as<double>();
@@ -138,9 +135,10 @@ MCL loadMcl(bool& useTaskplannerMode, bool& middleLineOver)
 // MCL과 ROS 노드를 생성 & 지도 표시와 로그를 초기화
 LocalizationApp::LocalizationApp(MainWindow& window)
     : mainWindow(window),
-      mcl(loadMcl(useTaskplannerMode, middleLineOver)),
+      robotId(loadRobotId()),
+      mcl(loadMcl(robotId, useTaskplannerMode, middleLineOver)),
       estimatedPose(mcl.estimatePose()),
-      gameStateNode(std::make_shared<GameStateSubscriber>()),
+      gameStateNode(std::make_shared<GameStateSubscriber>(robotId)),
       visionNode(std::make_shared<VisionSubscriber>()),
       imuNode(std::make_shared<ImuSubscriber>()),
       ikCoordNode(std::make_shared<IkCoordSubscriber>()),
@@ -179,6 +177,18 @@ int LocalizationApp::run(QApplication& app)
     QObject::connect(&timer, &QTimer::timeout, &app, [this]() {
         updateImu();
         updateOdometry();
+        if (gameStateNode->takeResetRequest())
+        {
+            mcl.resetToConfiguredPose();
+            estimatedPose = mcl.estimatePose();
+            mainWindow.updateRobotPose(estimatedPose);
+            mainWindow.updateParticles(mcl.getParticles());
+            applied_yaw_deg.reset();
+            mclEnabled = false;
+            startTime = -1.0;
+            RCLCPP_INFO(gameStateNode->get_logger(), "Penalty reset for robot %d: x=%.3f y=%.3f yaw=%.3f",
+                        robotId, estimatedPose.x, estimatedPose.y, estimatedPose.yaw);
+        }
         updateMiddleLineState();
         updateVision();
     });

@@ -33,6 +33,7 @@ private:
     bool middleLineOver{false};
     bool mclEnabled{false};
     double startTime{-1.0};
+    const int robotId;
     MCL mcl;
     RobotPose estimatedPose;
     std::shared_ptr<GameStateSubscriber> gameStateNode;
