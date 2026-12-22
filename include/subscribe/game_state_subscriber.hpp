@@ -9,7 +9,7 @@
 class GameStateSubscriber : public rclcpp::Node
 {
 public:
-    explicit GameStateSubscriber(int robot_id);
+    GameStateSubscriber();
     bool takeResetRequest();
     bool isPlaying() const;
     bool allowsVisionCorrection(std::int64_t image_stamp_ns) const;
@@ -20,7 +20,6 @@ private:
 
     void onGameState(const GameStateMsg& msg);
 
-    const int robot_id_;
     std::int64_t last_penalty_{0};
     std::atomic<bool> reset_requested_{false};
     std::atomic<std::int64_t> playing_since_ns_{NOT_PLAYING};

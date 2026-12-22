@@ -138,7 +138,7 @@ LocalizationApp::LocalizationApp(MainWindow& window)
       robotId(loadRobotId()),
       mcl(loadMcl(robotId, useTaskplannerMode, middleLineOver)),
       estimatedPose(mcl.estimatePose()),
-      gameStateNode(std::make_shared<GameStateSubscriber>(robotId)),
+      gameStateNode(std::make_shared<GameStateSubscriber>()),
       visionNode(std::make_shared<VisionSubscriber>()),
       imuNode(std::make_shared<ImuSubscriber>()),
       ikCoordNode(std::make_shared<IkCoordSubscriber>()),
