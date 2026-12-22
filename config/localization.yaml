@@ -1,4 +1,7 @@
 mcl:
+  g_landmark_filter:
+    min_bbox_area: 900.0          # BBOX 최소 면적 (px²), 예시값이므로 실측 후 조정
+    other_landmark_threshold: 3  # G 이외 Landmark가 이 개수 이상이면 G 제외
   use_taskplanner_mode: true  # true: Playing에서만 비전 보정 / false: 모드와 무관하게 비전 보정
   middle_line_over: true       # Playing 중 x > 0을 3초 유지하면 비전 보정 시작
   init:

@@ -5,6 +5,7 @@
 #include <QTimer>
 #include <ament_index_cpp/get_package_share_directory.hpp>
 #include <yaml-cpp/yaml.h>
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -85,13 +86,16 @@ ObservationConfig loadObservationConfig(const YAML::Node& config)
 }
 
 // YAML 설정을 읽어 파티클 필터를 생성
-MCL loadMcl(int robotId, bool& useTaskplannerMode, bool& middleLineOver)
+MCL loadMcl(int robotId, bool& useTaskplannerMode, bool& middleLineOver, double& min_bbox_area, int& other_landmark_threshold)
 {
     const auto package = ament_index_cpp::get_package_share_directory("localization");
     const auto path = package + "/config/localization.yaml";
     const auto config = YAML::LoadFile(path)["mcl"];
     useTaskplannerMode = config["use_taskplanner_mode"].as<bool>(true);
     middleLineOver = config["middle_line_over"].as<bool>(false);
+    const auto gFilter = config["g_landmark_filter"];
+    min_bbox_area = gFilter["min_bbox_area"].as<double>();
+    other_landmark_threshold = gFilter["other_landmark_threshold"].as<int>();
     const auto prediction = config["prediction"];
     const auto resampling = config["resampling"];
     MclInitConfig init;
@@ -136,7 +140,7 @@ MCL loadMcl(int robotId, bool& useTaskplannerMode, bool& middleLineOver)
 LocalizationApp::LocalizationApp(MainWindow& window)
     : mainWindow(window),
       robotId(loadRobotId()),
-      mcl(loadMcl(robotId, useTaskplannerMode, middleLineOver)),
+      mcl(loadMcl(robotId, useTaskplannerMode, middleLineOver, min_bbox_area, other_landmark_threshold)),
       estimatedPose(mcl.estimatePose()),
       gameStateNode(std::make_shared<GameStateSubscriber>()),
       visionNode(std::make_shared<VisionSubscriber>()),
@@ -306,12 +310,43 @@ void LocalizationApp::updateVision()
             : (!useTaskplannerMode || gameStateNode->allowsVisionCorrection(image_ns));
         if (allowCorrection)
         {
-            correctPose(newObservation, image_ns);
+            auto& detections = newObservation.detections;
+            const int other_count = static_cast<int>(std::count_if(
+                detections.begin(), detections.end(),
+                [](const auto& landmark) { return landmark.type != 3; }));
+            detections.erase(std::remove_if(
+                detections.begin(), detections.end(),
+                [this, other_count](const auto& landmark) {
+                    return landmark.type == 3 &&
+                           !G_landmark_filter(landmark.bbox_area, other_count);
+                }), detections.end());
+
+            if (!detections.empty())
+            {
+                correctPose(newObservation, image_ns);
+            }
         }
     }
     mainWindow.updateVisionObject(liveObservation, estimatedPose);
     publishWorldModel(liveObservation);
     mainWindow.setVisionLog(makeVisionLogText(liveObservation));
+}
+
+bool LocalizationApp::G_landmark_filter(double bbox_area, int other_landmark_count) const
+{
+    // 다른 Landmark가 기준 개수 이상이면 G 제외
+    if (other_landmark_count >= other_landmark_threshold)
+    {
+        return false;
+    }
+
+    // 면적이 없거나 유효하지 않거나 임계값보다 작으면 G 제외
+    if (!std::isfinite(bbox_area) || bbox_area < min_bbox_area)
+    {
+        return false;
+    }
+
+    return true;
 }
 
 // 촬영 시점과 적용 시점의 yaw 차이를 기록하고 랜드마크 가중치로 리샘플링해 자세를 보정

@@ -25,10 +25,13 @@ private:
     void updateOdometry();
     void updateMiddleLineState();
     void updateVision();
+    bool G_landmark_filter(double bbox_area, int other_landmark_count) const;
     void correctPose(const VisionObservation& observation, std::int64_t image_ns);
     void publishWorldModel(const VisionObservation& observation);
 
     MainWindow& mainWindow;
+    double min_bbox_area{};
+    int other_landmark_threshold{};
     bool useTaskplannerMode{true};
     bool middleLineOver{false};
     bool mclEnabled{false};

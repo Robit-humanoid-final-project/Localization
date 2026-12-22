@@ -54,6 +54,7 @@ void VisionSubscriber::VisionCallback(const VisionMsg& msg)
         landmark.type = item.type; // detection[].type 토픽 
         landmark.detection_id = item.detection_id; // detection[].detection_id 토픽
         landmark.confidence = item.confidence; // detection[].confidence 토픽
+        landmark.bbox_area = item.bbox_area;
         landmark.x = item.x; // detection[].x 토픽
         landmark.y = item.y; // detection[].y 토픽
         observation.detections.push_back(landmark);
