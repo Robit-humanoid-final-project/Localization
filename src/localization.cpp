@@ -105,11 +105,20 @@ ObservationConfig loadObservationConfig(const YAML::Node& config)
 // YAML 설정을 읽어 파티클 필터를 생성
 MCL loadMcl(int robotId, bool& useTaskplannerMode, bool& middleLineOver,
             double& min_bbox_area, int& other_landmark_threshold,
-            bool& mclCorrectionLimit, double& maxMclCorrection)
+            bool& mclCorrectionLimit, double& maxMclCorrection,
+            bool& onlyAlinMode, bool& alinPoseFix, double& alinFixTime)
 {
     const auto package = ament_index_cpp::get_package_share_directory("localization");
     const auto path = package + "/config/localization.yaml";
     const auto config = YAML::LoadFile(path)["mcl"];
+    onlyAlinMode = config["only_alin_mode"].as<bool>(false);
+    alinPoseFix = config["alin_pose_fix"].as<bool>(true);
+    alinFixTime = config["alin_fix_time"].as<double>(3.0);
+    if (onlyAlinMode && alinPoseFix && (!std::isfinite(alinFixTime) || alinFixTime < 0.0))
+    {
+        throw std::runtime_error("alin_fix_time은 0 이상의 유한한 값이어야 합니다.");
+    }
+
     useTaskplannerMode = config["use_taskplanner_mode"].as<bool>(true);
     middleLineOver = config["middle_line_over"].as<bool>(false);
     mclCorrectionLimit = config["mcl_correction_limit"].as<bool>(false);
@@ -168,10 +177,12 @@ LocalizationApp::LocalizationApp(MainWindow& window)
       robotId(loadRobotId()),
       mcl(loadMcl(robotId, useTaskplannerMode, middleLineOver,
                   min_bbox_area, other_landmark_threshold,
-                  mclCorrectionLimit, maxMclCorrection)),
+                  mclCorrectionLimit, maxMclCorrection,
+                  onlyAlinMode, alinPoseFix, alinFixTime)),
       estimatedPose(mcl.estimatePose()),
       gameStateNode(std::make_shared<GameStateSubscriber>()),
       visionNode(std::make_shared<VisionSubscriber>()),
+      visionAlinNode(std::make_shared<VisionAlinModeSubscriber>()),
       imuNode(std::make_shared<ImuSubscriber>()),
       ikCoordNode(std::make_shared<IkCoordSubscriber>()),
       worldModelNode(std::make_shared<WorldModelPublisher>())
@@ -195,6 +206,7 @@ int LocalizationApp::run(QApplication& app)
     rclcpp::executors::SingleThreadedExecutor executor;
     executor.add_node(gameStateNode);
     executor.add_node(visionNode);
+    executor.add_node(visionAlinNode);
     executor.add_node(imuNode);
     executor.add_node(ikCoordNode);
     executor.add_node(worldModelNode);
@@ -207,22 +219,7 @@ int LocalizationApp::run(QApplication& app)
 
     QTimer timer;
     QObject::connect(&timer, &QTimer::timeout, &app, [this]() {
-        updateImu();
-        updateOdometry();
-        if (gameStateNode->takeResetRequest())
-        {
-            mcl.resetToConfiguredPose();
-            estimatedPose = mcl.estimatePose();
-            mainWindow.updateRobotPose(estimatedPose);
-            mainWindow.updateParticles(mcl.getParticles());
-            applied_yaw_deg.reset();
-            mclEnabled = false;
-            startTime = -1.0;
-            RCLCPP_INFO(gameStateNode->get_logger(), "Penalty reset for robot %d: x=%.3f y=%.3f yaw=%.3f",
-                        robotId, estimatedPose.x, estimatedPose.y, estimatedPose.yaw);
-        }
-        updateMiddleLineState();
-        updateVision();
+        Only_alin_mode();
     });
     timer.start(50);
     mainWindow.show();
@@ -233,8 +230,101 @@ int LocalizationApp::run(QApplication& app)
     return result;
 }
 
+// ALIGN 중 위치 추정 방식을 전환하고, 그 외에는 기존 로직 유지
+void LocalizationApp::Only_alin_mode()
+{
+    const auto state = visionAlinNode->getState();
+    const int alin_mode = state.vision_mode;
+    const double alin_time = state.duration;
+    bool enableVisionCorrection = true;
+
+    // 타이머 사이에 mode 2를 벗어났다가 재진입한 경우도 새 ALIGN으로 처리
+    if (lastAlinSequence != state.sequence)
+    {
+        if (alinPoseFixed)
+        {
+            discardIkUpdates();
+        }
+        alinPoseFixed = false;
+        lastAlinSequence = state.sequence;
+    }
+
+    if (onlyAlinMode && alin_mode == 2 && alinPoseFix &&
+        alin_time >= alinFixTime && state.has_target)
+    {
+        if (!alinPoseFixed)
+        {
+            estimatedPose.x = state.target_x;
+            estimatedPose.y = state.target_y;
+            mcl.setPosition(state.target_x, state.target_y);
+            alinPoseFixed = true;
+
+            mainWindow.updateParticles(mcl.getParticles());
+            RCLCPP_INFO(visionAlinNode->get_logger(),
+                        "ALIGN pose fixed: x=%.3f y=%.3f",
+                        estimatedPose.x, estimatedPose.y);
+        }
+
+        updateImu(true);       // X, Y 유지, Yaw만 갱신
+        discardIkUpdates();   // 고정 중 누적된 IK 이동량 폐기
+        enableVisionCorrection = false;
+        mainWindow.updateRobotPose(estimatedPose);
+    }
+    else if (onlyAlinMode && alin_mode == 2)
+    {
+        // 고정 전 또는 유효한 NavCommand 목표가 없을 때
+        if (alinPoseFixed)
+        {
+            discardIkUpdates();
+        }
+        alinPoseFixed = false;
+
+        updateImu();
+        updateOdometry();
+        enableVisionCorrection = false;
+    }
+    else
+    {
+        // 기존 Localization 로직
+        if (alinPoseFixed)
+        {
+            discardIkUpdates();
+        }
+        alinPoseFixed = false;
+
+        updateImu();
+        updateOdometry();
+    }
+
+    // 기존 패널티 초기화 유지 (이전 목표로 다시 고정되지 않도록 폐기)
+    if (gameStateNode->takeResetRequest())
+    {
+        mcl.resetToConfiguredPose();
+        estimatedPose = mcl.estimatePose();
+        mainWindow.updateRobotPose(estimatedPose);
+        mainWindow.updateParticles(mcl.getParticles());
+        applied_yaw_deg.reset();
+        mclEnabled = false;
+        startTime = -1.0;
+        alinPoseFixed = false;
+        visionAlinNode->resetTarget();
+        RCLCPP_INFO(gameStateNode->get_logger(), "Penalty reset for robot %d: x=%.3f y=%.3f yaw=%.3f",
+                    robotId, estimatedPose.x, estimatedPose.y, estimatedPose.yaw);
+    }
+
+    updateMiddleLineState();
+    updateVision(enableVisionCorrection);
+}
+
+void LocalizationApp::discardIkUpdates()
+{
+    std::int64_t x = 0;
+    std::int64_t y = 0;
+    ikCoordNode->takeIkUpdate(x, y);
+}
+
 // 새 IMU yaw를 파티클에 반영하고 추정 자세와 IMU 로그를 갱신
-void LocalizationApp::updateImu()
+void LocalizationApp::updateImu(bool yawOnly)
 {
     double yaw_deg = 0.0;
     double dyaw_rad = 0.0;
@@ -244,7 +334,11 @@ void LocalizationApp::updateImu()
         const double imu_world_yaw = std::remainder(yaw_deg * M_PI / 180.0, 2.0 * M_PI);
         mcl.setYawFromImu(imu_world_yaw);
         applied_yaw_deg = imu_world_yaw * 180.0 / M_PI;
-        if (mclCorrectionLimit)
+        if (yawOnly)
+        {
+            estimatedPose.yaw = imu_world_yaw;
+        }
+        else if (mclCorrectionLimit)
         {
             estimatedPose.yaw = mcl.estimatePose().yaw;
         }
@@ -339,7 +433,7 @@ void LocalizationApp::updateMiddleLineState()
 }
 
 // 유효한 새 랜드마크로 자세를 보정하고 최신 비전 관측으로 화면과 월드 모델을 갱신
-void LocalizationApp::updateVision()
+void LocalizationApp::updateVision(bool enableCorrection)
 {
     VisionObservation liveObservation;
     if (!visionNode->getLatestObservation(liveObservation))
@@ -348,7 +442,7 @@ void LocalizationApp::updateVision()
     }
 
     VisionObservation newObservation;
-    if (visionNode->takeNewObservation(newObservation) &&
+    if (visionNode->takeNewObservation(newObservation) && enableCorrection &&
         newObservation.status == VisionStatus::OK && !newObservation.detections.empty())
     {
         const std::int64_t image_ns = newObservation.stamp_sec * 1'000'000'000LL

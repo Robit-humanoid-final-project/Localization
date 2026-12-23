@@ -23,6 +23,7 @@ add_executable(localization
     src/subscribe/imu_subscriber.cpp
     src/subscribe/ik_coord_subscriber.cpp
     src/subscribe/vision_subscriber.cpp
+    src/subscribe/vision_alin_mode_subscriber.cpp
     Localization.ui
     src/Odometry/odometry.cpp
     src/particle.cpp

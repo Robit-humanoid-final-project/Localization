@@ -49,6 +49,20 @@ void MCL::resetToConfiguredPose()
                                                       init_.sigma_x, init_.sigma_y, init_.sigma_yaw);
 }
 
+// 목표 위치로 파티클 전체를 평행 이동 (기존 분포와 가중치 유지)
+void MCL::setPosition(double x, double y)
+{
+    const RobotPose currentPose = estimatePose();
+    const double dx = x - currentPose.x;
+    const double dy = y - currentPose.y;
+
+    for (auto& particle : initialized_particles)
+    {
+        particle.x += dx;
+        particle.y += dy;
+    }
+}
+
 // initialize된 particle 반환
 const std::vector<Particle>& MCL::getParticles() const
 {

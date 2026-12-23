@@ -10,6 +10,7 @@
 #include "subscribe/ik_coord_subscriber.hpp"
 #include "subscribe/imu_subscriber.hpp"
 #include "subscribe/vision_subscriber.hpp"
+#include "subscribe/vision_alin_mode_subscriber.hpp"
 
 class QApplication;
 class MainWindow;
@@ -21,10 +22,12 @@ public:
     int run(QApplication& app);
 
 private:
-    void updateImu();
+    void Only_alin_mode();
+    void updateImu(bool yawOnly = false);
+    void discardIkUpdates();
     void updateOdometry();
     void updateMiddleLineState();
-    void updateVision();
+    void updateVision(bool enableCorrection = true);
     bool G_landmark_filter(double bbox_area, int other_landmark_count) const;
     void correctPose(const VisionObservation& observation, std::int64_t image_ns);
     void publishWorldModel(const VisionObservation& observation);
@@ -36,6 +39,11 @@ private:
     bool middleLineOver{false};
     bool mclCorrectionLimit{false};
     double maxMclCorrection{0.10};
+    bool onlyAlinMode{false};
+    bool alinPoseFix{true};
+    double alinFixTime{3.0};
+    bool alinPoseFixed{false};
+    std::uint64_t lastAlinSequence{0};
     bool mclEnabled{false};
     double startTime{-1.0};
     const int robotId;
@@ -43,6 +51,7 @@ private:
     RobotPose estimatedPose;
     std::shared_ptr<GameStateSubscriber> gameStateNode;
     std::shared_ptr<VisionSubscriber> visionNode;
+    std::shared_ptr<VisionAlinModeSubscriber> visionAlinNode;
     std::shared_ptr<ImuSubscriber> imuNode;
     std::shared_ptr<IkCoordSubscriber> ikCoordNode;
     std::shared_ptr<WorldModelPublisher> worldModelNode;

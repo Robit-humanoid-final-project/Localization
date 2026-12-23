@@ -51,6 +51,7 @@ public:
 
     void resetToConfiguredPose();
     void setYawFromImu(double world_yaw);
+    void setPosition(double x, double y);
     // Particle 접근
     const std::vector<Particle>& getParticles() const;
 
