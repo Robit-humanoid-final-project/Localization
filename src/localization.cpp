@@ -15,6 +15,23 @@ namespace
 {
 enum LogRow { Ik, OdometryPose, VisionYaw, VisionPose };
 
+// 현재 위치에서 MCL 추정 방향으로 최대 maxCorrection만큼 보정한다.
+RobotPose constrainposition(RobotPose currentPose, RobotPose mclPose, double maxCorrection)
+{
+    const double dx = mclPose.x - currentPose.x;
+    const double dy = mclPose.y - currentPose.y;
+    const double distance = std::sqrt(dx * dx + dy * dy);
+
+    if (distance > maxCorrection)
+    {
+        const double ratio = maxCorrection / distance;
+        mclPose.x = currentPose.x + dx * ratio;
+        mclPose.y = currentPose.y + dy * ratio;
+    }
+
+    return mclPose;
+}
+
 int loadRobotId()
 {
     const auto path = ament_index_cpp::get_package_share_directory("task_planner") + "/config/robot_id.yaml";
@@ -86,13 +103,22 @@ ObservationConfig loadObservationConfig(const YAML::Node& config)
 }
 
 // YAML 설정을 읽어 파티클 필터를 생성
-MCL loadMcl(int robotId, bool& useTaskplannerMode, bool& middleLineOver, double& min_bbox_area, int& other_landmark_threshold)
+MCL loadMcl(int robotId, bool& useTaskplannerMode, bool& middleLineOver,
+            double& min_bbox_area, int& other_landmark_threshold,
+            bool& mclCorrectionLimit, double& maxMclCorrection)
 {
     const auto package = ament_index_cpp::get_package_share_directory("localization");
     const auto path = package + "/config/localization.yaml";
     const auto config = YAML::LoadFile(path)["mcl"];
     useTaskplannerMode = config["use_taskplanner_mode"].as<bool>(true);
     middleLineOver = config["middle_line_over"].as<bool>(false);
+    mclCorrectionLimit = config["mcl_correction_limit"].as<bool>(false);
+    maxMclCorrection = config["max_mcl_correction"].as<double>(0.10);
+    if (mclCorrectionLimit && (!std::isfinite(maxMclCorrection) || maxMclCorrection <= 0.0))
+    {
+        throw std::runtime_error("max_mcl_correction은 양수여야 합니다.");
+    }
+
     const auto gFilter = config["g_landmark_filter"];
     min_bbox_area = gFilter["min_bbox_area"].as<double>();
     other_landmark_threshold = gFilter["other_landmark_threshold"].as<int>();
@@ -140,7 +166,9 @@ MCL loadMcl(int robotId, bool& useTaskplannerMode, bool& middleLineOver, double&
 LocalizationApp::LocalizationApp(MainWindow& window)
     : mainWindow(window),
       robotId(loadRobotId()),
-      mcl(loadMcl(robotId, useTaskplannerMode, middleLineOver, min_bbox_area, other_landmark_threshold)),
+      mcl(loadMcl(robotId, useTaskplannerMode, middleLineOver,
+                  min_bbox_area, other_landmark_threshold,
+                  mclCorrectionLimit, maxMclCorrection)),
       estimatedPose(mcl.estimatePose()),
       gameStateNode(std::make_shared<GameStateSubscriber>()),
       visionNode(std::make_shared<VisionSubscriber>()),
@@ -216,7 +244,14 @@ void LocalizationApp::updateImu()
         const double imu_world_yaw = std::remainder(yaw_deg * M_PI / 180.0, 2.0 * M_PI);
         mcl.setYawFromImu(imu_world_yaw);
         applied_yaw_deg = imu_world_yaw * 180.0 / M_PI;
-        estimatedPose = mcl.estimatePose();
+        if (mclCorrectionLimit)
+        {
+            estimatedPose.yaw = mcl.estimatePose().yaw;
+        }
+        else
+        {
+            estimatedPose = mcl.estimatePose();
+        }
         mainWindow.updateRobotPose(estimatedPose);
 
         mainWindow.setImuLog({QStringLiteral("[IMU /Imu]\nyaw=%1 deg, world_yaw=%2 rad")
@@ -246,8 +281,21 @@ void LocalizationApp::updateOdometry()
         move.dy = (static_cast<double>(step_y_raw) / IK_COORD_UNITS_PER_METER) * ky;
         move.dyaw = 0.0;
 
+        const RobotPose beforePrediction = mcl.estimatePose();
         mcl.prediction(move);
-        estimatedPose = mcl.estimatePose();
+        const RobotPose afterPrediction = mcl.estimatePose();
+
+        if (mclCorrectionLimit)
+        {
+            // 제한된 위치에 이번 Odometry 이동량만 더한다.
+            estimatedPose.x += afterPrediction.x - beforePrediction.x;
+            estimatedPose.y += afterPrediction.y - beforePrediction.y;
+            estimatedPose.yaw = afterPrediction.yaw;
+        }
+        else
+        {
+            estimatedPose = afterPrediction;
+        }
         mainWindow.updateRobotPose(estimatedPose);
         mainWindow.updateParticles(mcl.getParticles());
         odometryLogLines[OdometryPose] =
@@ -365,7 +413,17 @@ void LocalizationApp::correctPose(const VisionObservation& observation, std::int
     RCLCPP_INFO(visionNode->get_logger(), "[Vision yaw] %s", qPrintable(yawLog));
     mcl.calculateWeights(observation);
     mcl.resample();
-    estimatedPose = mcl.estimatePose();
+
+    const RobotPose mclPose = mcl.estimatePose();
+    if (mclCorrectionLimit)
+    {
+        estimatedPose = constrainposition(estimatedPose, mclPose, maxMclCorrection);
+    }
+    else
+    {
+        estimatedPose = mclPose;
+    }
+
     mainWindow.updateRobotPose(estimatedPose);
     mainWindow.updateParticles(mcl.getParticles());
     odometryLogLines[VisionPose] =

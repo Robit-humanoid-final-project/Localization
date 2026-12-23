@@ -34,6 +34,8 @@ private:
     int other_landmark_threshold{};
     bool useTaskplannerMode{true};
     bool middleLineOver{false};
+    bool mclCorrectionLimit{false};
+    double maxMclCorrection{0.10};
     bool mclEnabled{false};
     double startTime{-1.0};
     const int robotId;
