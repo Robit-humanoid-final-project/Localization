@@ -4,7 +4,7 @@ mcl:
   alin_fix_time: 3.0          # 초 단위, 예: 5.0이면 ALIGN 5초 이후 좌표 이동 및 고정
 
   mcl_correction_limit: true   # false면 기존 MCL 추정 위치 그대로 사용
-  max_mcl_correction: 0.10     # Vision 보정 1회당 최대 거리 (m)
+  max_mcl_correction: 0.02     # Vision 보정 1회당 최대 거리 (m)
 
   g_landmark_filter:
     min_bbox_area: 900.0          # BBOX 최소 면적 (px²), 예시값이므로 실측 후 조정
