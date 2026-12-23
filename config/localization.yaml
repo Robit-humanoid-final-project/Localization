@@ -1,3 +1,8 @@
+odometry:
+  enabled: true                  # false: 기존 고정 보정값(kx=1.336, ky=4.241) 사용
+  1: {kx: 1.336, ky: 4.241} # robot_id: 1
+  2: {kx: 1.336, ky: 4.241} # robot_id: 2
+
 mcl:
   only_alin_mode: true        # false: 변경 전 Localization 로직 사용
   alin_pose_fix: true         # false: ALIGN 중 Odometry와 IMU만 사용

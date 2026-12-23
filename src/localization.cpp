@@ -106,11 +106,28 @@ ObservationConfig loadObservationConfig(const YAML::Node& config)
 MCL loadMcl(int robotId, bool& useTaskplannerMode, bool& middleLineOver,
             double& min_bbox_area, int& other_landmark_threshold,
             bool& mclCorrectionLimit, double& maxMclCorrection,
-            bool& onlyAlinMode, bool& alinPoseFix, double& alinFixTime)
+            bool& onlyAlinMode, bool& alinPoseFix, double& alinFixTime,
+            double& kx, double& ky)
 {
     const auto package = ament_index_cpp::get_package_share_directory("localization");
     const auto path = package + "/config/localization.yaml";
-    const auto config = YAML::LoadFile(path)["mcl"];
+    const auto root = YAML::LoadFile(path);
+    const auto config = root["mcl"];
+    const auto odometry = root["odometry"];
+
+    if (odometry && odometry["enabled"].as<bool>(false))
+    {
+        if (robotId == 1)
+        {
+            kx = odometry["1"]["kx"].as<double>();
+            ky = odometry["1"]["ky"].as<double>();
+        }
+        else if (robotId == 2)
+        {   
+            kx = odometry["2"]["kx"].as<double>();
+            ky = odometry["2"]["ky"].as<double>();
+        }
+    }
     onlyAlinMode = config["only_alin_mode"].as<bool>(false);
     alinPoseFix = config["alin_pose_fix"].as<bool>(true);
     alinFixTime = config["alin_fix_time"].as<double>(3.0);
@@ -178,7 +195,7 @@ LocalizationApp::LocalizationApp(MainWindow& window)
       mcl(loadMcl(robotId, useTaskplannerMode, middleLineOver,
                   min_bbox_area, other_landmark_threshold,
                   mclCorrectionLimit, maxMclCorrection,
-                  onlyAlinMode, alinPoseFix, alinFixTime)),
+                  onlyAlinMode, alinPoseFix, alinFixTime, kx, ky)),
       estimatedPose(mcl.estimatePose()),
       gameStateNode(std::make_shared<GameStateSubscriber>()),
       visionNode(std::make_shared<VisionSubscriber>()),
@@ -361,8 +378,6 @@ void LocalizationApp::updateOdometry()
     //IkCoordinate에서 받은 원시 이동량
     std::int64_t step_x_raw = 0;
     std::int64_t step_y_raw = 0;
-    float kx = 1.336;
-    float ky = 4.241; 
     if (ikCoordNode->takeIkUpdate(step_x_raw, step_y_raw))
     {
         odometryLogLines[Ik] =

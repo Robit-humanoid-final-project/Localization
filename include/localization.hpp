@@ -46,6 +46,8 @@ private:
     std::uint64_t lastAlinSequence{0};
     bool mclEnabled{false};
     double startTime{-1.0};
+    double kx{1.336};
+    double ky{4.241};
     const int robotId;
     MCL mcl;
     RobotPose estimatedPose;
