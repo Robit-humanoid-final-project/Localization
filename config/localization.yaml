@@ -1,6 +1,6 @@
 odometry:
   enabled: true                  # false: 기존 고정 보정값(kx=1.336, ky=4.241) 사용
-  1: {kx: 1.336, ky: 4.241} # robot_id: 1
+  1: {kx: 1.411, ky: 0.912} # robot_id: 1
   2: {kx: 1.666, ky: 4.222} # robot_id: 2
 
 mcl:
