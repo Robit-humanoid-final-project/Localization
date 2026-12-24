@@ -9,7 +9,6 @@ import cv2
 import rclpy
 from cv_bridge import CvBridgeError
 from humanoid_interfaces.msg import ImuMsg
-from rclpy.logging import get_logger
 from rclpy.qos import qos_profile_sensor_data
 from robot_vision.camera_node import CameraNode
 from robot_vision.vision_pipeline import VisionPipeline
@@ -36,7 +35,6 @@ class CorrectedPipeline(VisionPipeline):
         super().__init__(detector, hsv)
         if (detector.w, detector.h) != (640, 640):
             raise ValueError("Pitch/roll calibration requires a 640x640 detector")
-        self.logger = get_logger("landmark_correction")
         self.pitch_zero = pitch_zero
         self.roll_zero = roll_zero
         self.samples = deque(maxlen=200)
@@ -56,55 +54,24 @@ class CorrectedPipeline(VisionPipeline):
         # Match after inference so samples arriving during inference are available.
         with self.lock:
             sample = min(self.samples, key=lambda s: abs(s[0] - stamp), default=None)
-        imu = "Pitch=N/A Roll=N/A dt=N/A"
-        reason = ""
-        if stamp <= 0:
-            reason = "INVALID_STAMP"
-        elif sample is None:
-            reason = "NO_IMU"
-        else:
-            imu_stamp, pitch, roll = sample
-            gap = imu_stamp - stamp
-            imu = f"Pitch={pitch:.3f}deg Roll={roll:.3f}deg dt={gap / 1e6:+.2f}ms"
-            if abs(gap) > MAX_GAP_NS:
-                reason = "IMU_GAP"
-            else:
-                dp = pitch - self.pitch_zero
-                dr = roll - self.roll_zero
-                if max(abs(dp), abs(dr)) >= MAX_TILT_DEG:
-                    reason = "TILT_OUT_OF_RANGE"
-
-        if not result.intersections:
-            self.logger.info(f"{imu} SKIPPED(NO_LANDMARK)", throttle_duration_sec=1.0)
+        if stamp <= 0 or sample is None or not result.intersections:
             return result
-        if reason in ("NO_IMU", "IMU_GAP"):
-            self.logger.warning(
-                "No /bridge sample within 20 ms, using original landmark pixels",
-                throttle_duration_sec=5.0,
-            )
+        imu_stamp, pitch, roll = sample
+        if abs(imu_stamp - stamp) > MAX_GAP_NS:
+            return result
+        dp = pitch - self.pitch_zero
+        dr = roll - self.roll_zero
+        if max(abs(dp), abs(dr)) >= MAX_TILT_DEG:
+            return result
 
         left, top = result.letterbox_pad
         height, width = image.shape[:2]
         right = left + int(width * result.letterbox_scale)
         bottom = top + int(height * result.letterbox_scale)
-        logs = []
-        for index, item in enumerate(result.intersections, start=1):
-            before = item["point"]
-            status = f"SKIPPED({reason})"
-            if not reason:
-                u, v = correct_point(before, dp, dr)
-                if left <= u < right and top <= v < bottom:
-                    item["point"] = (u, v)
-                    status = "APPLIED"
-                else:
-                    status = "SKIPPED(OUT_OF_BOUNDS)"
-            after = item["point"]
-            label = self.detector.class_names[item["class_id"]]
-            logs.append(
-                f"[{label} #{index}] Before=({before[0]:.2f},{before[1]:.2f}) "
-                f"After=({after[0]:.2f},{after[1]:.2f}) {status}"
-            )
-        self.logger.info(f"{imu} " + " | ".join(logs))
+        for item in result.intersections:
+            u, v = correct_point(item["point"], dp, dr)
+            if left <= u < right and top <= v < bottom:
+                item["point"] = (u, v)
         return result
 
 
@@ -117,7 +84,6 @@ class CorrectedCamera(CameraNode):
             self.declare_parameter("roll_zero_deg", 0.0).value,
         )
         self.create_subscription(ImuMsg, "/bridge", self.on_imu, qos_profile_sensor_data)
-        self.get_logger().info("Experimental L/T/X pixel correction enabled (/bridge)")
 
     def on_imu(self, msg):
         self.pipeline.add_imu(self.get_clock().now().nanoseconds, msg.pitch, msg.roll)
@@ -125,8 +91,7 @@ class CorrectedCamera(CameraNode):
     def image_callback(self, msg):
         try:
             image = self.bridge.imgmsg_to_cv2(msg, desired_encoding="bgr8")
-        except CvBridgeError as error:
-            self.get_logger().error(str(error))
+        except CvBridgeError:
             self.publish_status(2)
             return
 
