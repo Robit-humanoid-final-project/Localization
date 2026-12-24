@@ -53,6 +53,8 @@ public:
     void resetToConfiguredPose();
     void setYawFromImu(double world_yaw);
     void setPosition(double x, double y);
+    void setPositionConstraint(double x, double y, double radius);
+    void clearPositionConstraint();
     // Particle 접근
     const std::vector<Particle>& getParticles() const;
 
@@ -70,7 +72,12 @@ public:
 private:
 
     void resampleNegativeX();
+    void constrainParticles();
     bool restrictParticleX_{false};
+    bool positionConstraintEnabled_{false};
+    double constraintX_{0.0};
+    double constraintY_{0.0};
+    double constraintRadius_{0.0};
     MclInitConfig init_;
     std::size_t particle_count_;
     double imu_yaw_sigma_ = 0.03;

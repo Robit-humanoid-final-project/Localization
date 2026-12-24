@@ -49,6 +49,7 @@ void MCL::setParticleXRestriction(bool enabled)
     if (enabled)
     {
         resampleNegativeX();
+        constrainParticles();
     }
 }
 
@@ -94,6 +95,7 @@ void MCL::resetToConfiguredPose()
     initialized_particles = initializeParticlesAround(particle_count_, init_.x, init_.y, init_.yaw,
                                                       init_.sigma_x, init_.sigma_y, init_.sigma_yaw);
     resampleNegativeX();
+    constrainParticles();
 }
 
 // 목표 위치로 파티클 전체를 평행 이동 (기존 분포와 가중치 유지)
@@ -109,6 +111,47 @@ void MCL::setPosition(double x, double y)
         particle.y += dy;
     }
     resampleNegativeX();
+    constrainParticles();
+}
+
+void MCL::setPositionConstraint(double x, double y, double radius)
+{
+    constraintX_ = x;
+    constraintY_ = y;
+    constraintRadius_ = radius;
+    positionConstraintEnabled_ = true;
+    constrainParticles();
+}
+
+void MCL::clearPositionConstraint()
+{
+    positionConstraintEnabled_ = false;
+}
+
+void MCL::constrainParticles()
+{
+    if (!positionConstraintEnabled_)
+        return;
+
+    for (auto& particle : initialized_particles)
+    {
+        const double dx = particle.x - constraintX_;
+        const double dy = particle.y - constraintY_;
+        const double distance = std::hypot(dx, dy);
+        if (distance > constraintRadius_)
+        {
+            const double ratio = constraintRadius_ / distance;
+            particle.x = constraintX_ + dx * ratio;
+            particle.y = constraintY_ + dy * ratio;
+        }
+        if (restrictParticleX_ && particle.x < 0.0 && constraintX_ + constraintRadius_ >= 0.0)
+        {
+            const double yRange = std::sqrt(std::max(0.0,
+                constraintRadius_ * constraintRadius_ - constraintX_ * constraintX_));
+            particle.x = 0.0;
+            particle.y = std::clamp(particle.y, constraintY_ - yRange, constraintY_ + yRange);
+        }
+    }
 }
 
 // initialize된 particle 반환
@@ -181,6 +224,7 @@ void MCL::prediction(const OdometryMove& move)
         
     }
     resampleNegativeX();
+    constrainParticles();
 }
 
 // resampling: 가중치 높은 파티클 좌표에 복제
@@ -264,6 +308,7 @@ void MCL::resample()
     // 5. 기존 particle -> 새로운 particle로 교체(particle 개수는 유지됨)
     initialized_particles = std::move(new_particles);
     resampleNegativeX();
+    constrainParticles();
 }
 
 RobotPose MCL::estimatePose() const

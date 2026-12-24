@@ -40,6 +40,8 @@ private:
     bool middleLineOver{false};
     bool mclCorrectionLimit{false};
     double maxMclCorrection{0.10};
+    bool odomRadiusLimit{false};
+    double odomRadius{0.10};
     bool onlyAlinMode{false};
     bool alinPoseFix{true};
     double alinFixTime{3.0};
@@ -51,6 +53,7 @@ private:
     double ky{4.241};
     const int robotId;
     MCL mcl;
+    RobotPose odomPose;
     RobotPose estimatedPose;
     std::shared_ptr<GameStateSubscriber> gameStateNode;
     std::shared_ptr<VisionSubscriber> visionNode;
