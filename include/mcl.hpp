@@ -49,6 +49,7 @@ public:
         const ObservationConfig& observation_config = {}
     );
 
+    void setParticleXRestriction(bool enabled);
     void resetToConfiguredPose();
     void setYawFromImu(double world_yaw);
     void setPosition(double x, double y);
@@ -68,6 +69,8 @@ public:
 
 private:
 
+    void resampleNegativeX();
+    bool restrictParticleX_{false};
     MclInitConfig init_;
     std::size_t particle_count_;
     double imu_yaw_sigma_ = 0.03;

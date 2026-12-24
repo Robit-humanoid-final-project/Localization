@@ -43,10 +43,57 @@ MCL::MCL(
     }
 }
 
+void MCL::setParticleXRestriction(bool enabled)
+{
+    restrictParticleX_ = enabled;
+    if (enabled)
+    {
+        resampleNegativeX();
+    }
+}
+
+void MCL::resampleNegativeX()
+{
+    if (!restrictParticleX_ || std::none_of(initialized_particles.begin(), initialized_particles.end(),
+                                            [](const Particle& p) { return p.x < 0.0; }))
+    {
+        return;
+    }
+
+    // 경계의 x=0은 그대로 두고, 교체용 후보는 양수에서 골라 0에 몰리지 않게 한다.
+    std::vector<double> validX;
+    for (const auto& particle : initialized_particles)
+    {
+        if (particle.x > 0.0 && particle.x <= StadiumInfo::A / 2.0)
+        {
+            validX.push_back(particle.x);
+        }
+    }
+
+    static std::mt19937 generator(std::random_device{}());
+    std::uniform_real_distribution<double> fieldX(0.0, StadiumInfo::A / 2.0);
+    for (auto& particle : initialized_particles)
+    {
+        if (particle.x < 0.0)
+        {
+            if (validX.empty())
+            {
+                particle.x = fieldX(generator);
+            }
+            else
+            {
+                std::uniform_int_distribution<std::size_t> index(0, validX.size() - 1);
+                particle.x = validX[index(generator)];
+            }
+        }
+    }
+}
+
 void MCL::resetToConfiguredPose()
 {
     initialized_particles = initializeParticlesAround(particle_count_, init_.x, init_.y, init_.yaw,
                                                       init_.sigma_x, init_.sigma_y, init_.sigma_yaw);
+    resampleNegativeX();
 }
 
 // 목표 위치로 파티클 전체를 평행 이동 (기존 분포와 가중치 유지)
@@ -61,6 +108,7 @@ void MCL::setPosition(double x, double y)
         particle.x += dx;
         particle.y += dy;
     }
+    resampleNegativeX();
 }
 
 // initialize된 particle 반환
@@ -132,6 +180,7 @@ void MCL::prediction(const OdometryMove& move)
         }
         
     }
+    resampleNegativeX();
 }
 
 // resampling: 가중치 높은 파티클 좌표에 복제
@@ -214,6 +263,7 @@ void MCL::resample()
 
     // 5. 기존 particle -> 새로운 particle로 교체(particle 개수는 유지됨)
     initialized_particles = std::move(new_particles);
+    resampleNegativeX();
 }
 
 RobotPose MCL::estimatePose() const

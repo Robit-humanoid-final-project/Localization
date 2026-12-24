@@ -36,6 +36,7 @@ private:
     double min_bbox_area{};
     int other_landmark_threshold{};
     bool useTaskplannerMode{true};
+    bool restrictParticleX{false};
     bool middleLineOver{false};
     bool mclCorrectionLimit{false};
     double maxMclCorrection{0.10};

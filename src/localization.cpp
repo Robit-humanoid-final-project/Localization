@@ -103,7 +103,7 @@ ObservationConfig loadObservationConfig(const YAML::Node& config)
 }
 
 // YAML 설정을 읽어 파티클 필터를 생성
-MCL loadMcl(int robotId, bool& useTaskplannerMode, bool& middleLineOver,
+MCL loadMcl(int robotId, bool& useTaskplannerMode, bool& middleLineOver, bool& restrictParticleX,
             double& min_bbox_area, int& other_landmark_threshold,
             bool& mclCorrectionLimit, double& maxMclCorrection,
             bool& onlyAlinMode, bool& alinPoseFix, double& alinFixTime,
@@ -137,6 +137,7 @@ MCL loadMcl(int robotId, bool& useTaskplannerMode, bool& middleLineOver,
     }
 
     useTaskplannerMode = config["use_taskplanner_mode"].as<bool>(true);
+    restrictParticleX = config["minus_enabled"].as<bool>(false);
     middleLineOver = config["middle_line_over"].as<bool>(false);
     mclCorrectionLimit = config["mcl_correction_limit"].as<bool>(false);
     maxMclCorrection = config["max_mcl_correction"].as<double>(0.10);
@@ -192,7 +193,7 @@ MCL loadMcl(int robotId, bool& useTaskplannerMode, bool& middleLineOver,
 LocalizationApp::LocalizationApp(MainWindow& window)
     : mainWindow(window),
       robotId(loadRobotId()),
-      mcl(loadMcl(robotId, useTaskplannerMode, middleLineOver,
+      mcl(loadMcl(robotId, useTaskplannerMode, middleLineOver, restrictParticleX,
                   min_bbox_area, other_landmark_threshold,
                   mclCorrectionLimit, maxMclCorrection,
                   onlyAlinMode, alinPoseFix, alinFixTime, kx, ky)),
@@ -316,12 +317,13 @@ void LocalizationApp::Only_alin_mode()
     // 기존 패널티 초기화 유지 (이전 목표로 다시 고정되지 않도록 폐기)
     if (gameStateNode->takeResetRequest())
     {
+        mclEnabled = false;
+        mcl.setParticleXRestriction(false);
         mcl.resetToConfiguredPose();
         estimatedPose = mcl.estimatePose();
         mainWindow.updateRobotPose(estimatedPose);
         mainWindow.updateParticles(mcl.getParticles());
         applied_yaw_deg.reset();
-        mclEnabled = false;
         startTime = -1.0;
         alinPoseFixed = false;
         visionAlinNode->resetTarget();
@@ -420,26 +422,40 @@ void LocalizationApp::updateOdometry()
 void LocalizationApp::updateMiddleLineState()
 {
     if (!middleLineOver)
+    {
         return;
+    }
 
     if (!gameStateNode->isPlaying())
     {
         mclEnabled = false;
+        mcl.setParticleXRestriction(false);
         startTime = -1.0;
         return;
     }
 
     if (mclEnabled)
+    {
         return;
+    }
 
     if (estimatedPose.x > 0.0)
     {
         const double now = gameStateNode->now().seconds();
         if (startTime < 0.0)
+        {
             startTime = now;
+        }
 
         if (now - startTime >= 3.0)
+        {
             mclEnabled = true;
+            if (restrictParticleX)
+            {
+                mcl.setParticleXRestriction(true);
+                mainWindow.updateParticles(mcl.getParticles());
+            }
+        }
     }
     else
     {

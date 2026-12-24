@@ -15,6 +15,9 @@ mcl:
     min_bbox_area: 900.0          # BBOX 최소 면적 (px²), 예시값이므로 실측 후 조정
     other_landmark_threshold: 3  # G 이외 Landmark가 이 개수 이상이면 G 제외
   use_taskplanner_mode: true  # true: Playing에서만 비전 보정 / false: 모드와 무관하게 비전 보정
+
+  minus_enabled: true     # true: MCL 전환 후 중앙선 밀림 제한, false: 제한 해제
+
   middle_line_over: true       # Playing 중 x > 0을 3초 유지하면 비전 보정 시작
   init:
     mode: true                  # true: 로봇을 시작 위치에 두고 시작(robot1,2 별개로) / false: 로봇을 아무 곳에 두고 시작
