@@ -418,7 +418,7 @@ void LocalizationApp::updateOdomRadiusMode()
 
     const double absYaw = std::abs(std::remainder(odomPose.yaw, 2.0 * M_PI));
     // 30: 제한을 키는 각도, 35: 제한을 끄는 각도
-    const double threshold = (odomRadiusActive ? 35.0 : 30.0) * M_PI / 180.0;
+    const double threshold = (odomRadiusActive ? 30.0 : 25.0) * M_PI / 180.0;
     const bool shouldConstrain = absYaw < threshold;
     if (shouldConstrain == odomRadiusActive)
         return;
