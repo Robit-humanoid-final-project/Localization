@@ -228,11 +228,7 @@ LocalizationApp::LocalizationApp(MainWindow& window)
       ikCoordNode(std::make_shared<IkCoordSubscriber>()),
       worldModelNode(std::make_shared<WorldModelPublisher>())
 {
-    if (odomRadiusLimit)
-    {
-        mcl.setPositionConstraint(odomPose.x, odomPose.y, odomRadius);
-        estimatedPose = mcl.estimatePose();
-    }
+    updateOdomRadiusMode();
     std::array<Landmarks, 26> landmarks;
     definelandmarks(landmarks);
     mainWindow.initOverlays(landmarks, mcl.getParticles(), estimatedPose);
@@ -300,14 +296,14 @@ void LocalizationApp::Only_alin_mode()
     {
         if (!alinPoseFixed)
         {
-            if (odomRadiusLimit)
+            if (odomRadiusActive)
                 mcl.clearPositionConstraint();
             estimatedPose.x = state.target_x;
             estimatedPose.y = state.target_y;
             mcl.setPosition(state.target_x, state.target_y);
             odomPose.x = state.target_x;
             odomPose.y = state.target_y;
-            if (odomRadiusLimit)
+            if (odomRadiusActive)
                 mcl.setPositionConstraint(odomPose.x, odomPose.y, odomRadius);
             alinPoseFixed = true;
 
@@ -353,13 +349,13 @@ void LocalizationApp::Only_alin_mode()
     {
         mclEnabled = false;
         mcl.setParticleXRestriction(false);
-        if (odomRadiusLimit)
+        if (odomRadiusActive)
             mcl.clearPositionConstraint();
         mcl.resetToConfiguredPose();
         odomPose = mcl.estimatePose();
-        if (odomRadiusLimit)
-            mcl.setPositionConstraint(odomPose.x, odomPose.y, odomRadius);
+        odomRadiusActive = false;
         estimatedPose = mcl.estimatePose();
+        updateOdomRadiusMode();
         mainWindow.updateRobotPose(estimatedPose);
         mainWindow.updateParticles(mcl.getParticles());
         applied_yaw_deg.reset();
@@ -392,12 +388,13 @@ void LocalizationApp::updateImu(bool yawOnly)
         const double imu_world_yaw = std::remainder(yaw_deg * M_PI / 180.0, 2.0 * M_PI);
         mcl.setYawFromImu(imu_world_yaw);
         odomPose.yaw = imu_world_yaw;
+        updateOdomRadiusMode();
         applied_yaw_deg = imu_world_yaw * 180.0 / M_PI;
         if (yawOnly)
         {
             estimatedPose.yaw = imu_world_yaw;
         }
-        else if (mclCorrectionLimit)
+        else if (mclCorrectionLimit || (middleLineOver && !mclEnabled))
         {
             estimatedPose.yaw = mcl.estimatePose().yaw;
         }
@@ -410,6 +407,30 @@ void LocalizationApp::updateImu(bool yawOnly)
         mainWindow.setImuLog({QStringLiteral("[IMU /Imu]\nyaw=%1 deg, world_yaw=%2 rad")
             .arg(yaw_deg, 0, 'f', 2)
             .arg(imu_world_yaw, 0, 'f', 4)});
+    }
+}
+
+// +X 방향 부근에서는 Odometry 반경 제한, 그 밖에서는 MCL 위치 보정 사용.
+void LocalizationApp::updateOdomRadiusMode()
+{
+    if (!odomRadiusLimit)
+        return;
+
+    const double absYaw = std::abs(std::remainder(odomPose.yaw, 2.0 * M_PI));
+    const double threshold = (odomRadiusActive ? 35.0 : 30.0) * M_PI / 180.0;
+    const bool shouldConstrain = absYaw < threshold;
+    if (shouldConstrain == odomRadiusActive)
+        return;
+
+    odomRadiusActive = shouldConstrain;
+    if (odomRadiusActive)
+    {
+        mcl.setPositionConstraint(odomPose.x, odomPose.y, odomRadius);
+        estimatedPose = constrainToOdometry(estimatedPose, odomPose, odomRadius);
+    }
+    else
+    {
+        mcl.clearPositionConstraint();
     }
 }
 
@@ -433,18 +454,25 @@ void LocalizationApp::updateOdometry()
         move.dyaw = 0.0;
 
         const RobotPose beforePrediction = mcl.estimatePose();
-        if (odomRadiusLimit)
+        const RobotPose beforeOdometry = odomPose;
+        if (odomRadiusActive)
             mcl.clearPositionConstraint();
         mcl.prediction(move);
         const double cos_yaw = std::cos(odomPose.yaw);
         const double sin_yaw = std::sin(odomPose.yaw);
         odomPose.x += move.dx * cos_yaw - move.dy * sin_yaw;
         odomPose.y += move.dx * sin_yaw + move.dy * cos_yaw;
-        if (odomRadiusLimit)
+        if (odomRadiusActive)
             mcl.setPositionConstraint(odomPose.x, odomPose.y, odomRadius);
         const RobotPose afterPrediction = mcl.estimatePose();
 
-        if (mclCorrectionLimit)
+        if (middleLineOver && !mclEnabled)
+        {
+            estimatedPose.x += odomPose.x - beforeOdometry.x;
+            estimatedPose.y += odomPose.y - beforeOdometry.y;
+            estimatedPose.yaw = odomPose.yaw;
+        }
+        else if (mclCorrectionLimit)
         {
             // 제한된 위치에 이번 Odometry 이동량만 더한다.
             estimatedPose.x += afterPrediction.x - beforePrediction.x;
@@ -455,7 +483,7 @@ void LocalizationApp::updateOdometry()
         {
             estimatedPose = afterPrediction;
         }
-        if (odomRadiusLimit)
+        if (odomRadiusActive)
             estimatedPose = constrainToOdometry(estimatedPose, odomPose, odomRadius);
         mainWindow.updateRobotPose(estimatedPose);
         mainWindow.updateParticles(mcl.getParticles());
@@ -602,7 +630,7 @@ void LocalizationApp::correctPose(const VisionObservation& observation, std::int
     {
         estimatedPose = mclPose;
     }
-    if (odomRadiusLimit)
+    if (odomRadiusActive)
         estimatedPose = constrainToOdometry(estimatedPose, odomPose, odomRadius);
 
     mainWindow.updateRobotPose(estimatedPose);

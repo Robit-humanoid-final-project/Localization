@@ -24,6 +24,7 @@ public:
 private:
     void Only_alin_mode();
     void updateImu(bool yawOnly = false);
+    void updateOdomRadiusMode();
     void discardIkUpdates();
     void updateOdometry();
     void updateMiddleLineState();
@@ -41,6 +42,7 @@ private:
     bool mclCorrectionLimit{false};
     double maxMclCorrection{0.10};
     bool odomRadiusLimit{false};
+    bool odomRadiusActive{false};
     double odomRadius{0.10};
     bool onlyAlinMode{false};
     bool alinPoseFix{true};
