@@ -41,7 +41,7 @@ void VisionAlinModeSubscriber::navCommandCallback(const NavCommand& msg)
     if (msg.nav_enable && std::isfinite(msg.x) && std::isfinite(msg.y))
     {
         // 활성화된 (0, 0) 명령은 위치 고정 목표로 사용하지 않음
-        if (msg.x == 0.0f && msg.y == 0.0f)
+        if (msg.x == 0.0 && msg.y == 0.0)
         {
             state_.has_target = false;
             return;
