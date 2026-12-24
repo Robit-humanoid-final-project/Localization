@@ -38,9 +38,15 @@ void VisionAlinModeSubscriber::navCommandCallback(const NavCommand& msg)
 {
     std::lock_guard<std::mutex> lock(mutex_);
 
-    // ALIGN에서는 nav_enable=false와 (0, 0)이 발행되므로 무시
     if (msg.nav_enable && std::isfinite(msg.x) && std::isfinite(msg.y))
     {
+        // 활성화된 (0, 0) 명령은 위치 고정 목표로 사용하지 않음
+        if (msg.x == 0.0f && msg.y == 0.0f)
+        {
+            state_.has_target = false;
+            return;
+        }
+
         state_.target_x = msg.x;
         state_.target_y = msg.y;
         state_.has_target = true;
