@@ -3,6 +3,7 @@
 #include <memory>
 #include <optional>
 #include <QStringList>
+#include <std_msgs/msg/string.hpp>
 
 #include "mcl.hpp"
 #include "publish/world_model_publisher.hpp"
@@ -63,6 +64,7 @@ private:
     std::shared_ptr<ImuSubscriber> imuNode;
     std::shared_ptr<IkCoordSubscriber> ikCoordNode;
     std::shared_ptr<WorldModelPublisher> worldModelNode;
+    rclcpp::Publisher<std_msgs::msg::String>::SharedPtr mclDebugPublisher;
     std::optional<double> applied_yaw_deg;
     QStringList odometryLogLines;
 };

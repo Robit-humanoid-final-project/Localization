@@ -396,7 +396,8 @@ void MCL::prepareLandmark(LandmarkObservation& landmark) const
 }
 
 // 한 파티클에서 프레임 전체의 일대일 매칭 비용을 최소화한다.
-double MCL::calculateFrameLogLikelihood(const Particle& particle, const VisionObservation& observation) const
+double MCL::calculateFrameLogLikelihood(const Particle& particle, const VisionObservation& observation,
+                                        std::vector<LandmarkMatch>* matches) const
 {
     const double cos_yaw = std::cos(particle.yaw);
     const double sin_yaw = std::sin(particle.yaw);
@@ -491,17 +492,33 @@ double MCL::calculateFrameLogLikelihood(const Particle& particle, const VisionOb
         }
     }
 
+    if (matches)
+    {
+        for (std::size_t column = 1; column < unmatched; ++column)
+        {
+            if (owner[column] == 0)
+                continue;
+
+            const auto& detection = observation.detections[owner[column] - 1];
+            const auto& landmark = landmarks_[column - 1];
+            const double world_x = particle.x + cos_yaw * detection.x - sin_yaw * detection.y;
+            const double world_y = particle.y + sin_yaw * detection.x + cos_yaw * detection.y;
+            matches->push_back({detection.detection_id, column - 1,
+                                std::hypot(world_x - landmark.x, world_y - landmark.y)});
+        }
+    }
+
     // 0번 열의 퍼텐셜은 최소 비용의 음수임. 공통 미매칭 비용은 정규화 시 상쇄
     return column_potential[0];
 }
 
 // 프레임별 로그 가능도를 파티클 가중치로 정규화
-void MCL::calculateWeights(const VisionObservation& observation)
+std::vector<LandmarkMatch> MCL::calculateWeights(const VisionObservation& observation)
 {
     // 정상적인 관측 데이터가 아니면 계산하지 않음
     if (observation.status != VisionStatus::OK || observation.detections.empty() || initialized_particles.empty())
     {
-        return;
+        return {};
     }
 
     VisionObservation corrected = observation;
@@ -512,6 +529,7 @@ void MCL::calculateWeights(const VisionObservation& observation)
     log_weights.reserve(initialized_particles.size()); //reserve: 메모리 미리 할당
 
     double max_log_weight = -std::numeric_limits<double>::max();
+    const Particle* best_particle = &initialized_particles.front();
 
     // 각 Particle의 Log Weight 계산
     for (const auto& particle : initialized_particles)
@@ -524,7 +542,11 @@ void MCL::calculateWeights(const VisionObservation& observation)
         // 지금까지 계산한 로그 가중치 중 최댓값을 저장
         // 왜 최대값: 일반 가중치로 변환할 때 최대 값을 빼고 계산하기 위해 
         // 최대 값을 왜 뺴는가?: 지수 함수의 승이 0보다 작아서 너무 큰 값 방지 가능 
-        max_log_weight = std::max(max_log_weight, log_weight);
+        if (log_weight > max_log_weight)
+        {
+            max_log_weight = log_weight;
+            best_particle = &particle;
+        }
     }
 
     // Log Weight를 일반 Weight로 변환
@@ -548,6 +570,11 @@ void MCL::calculateWeights(const VisionObservation& observation)
             particle.weight /= weight_sum;
         }
     }
+
+    // 동일한 보정 관측으로 최고 가중치 파티클의 배정만 다시 계산한다.
+    std::vector<LandmarkMatch> matches;
+    calculateFrameLogLikelihood(*best_particle, corrected, &matches);
+    return matches;
 }
 
 

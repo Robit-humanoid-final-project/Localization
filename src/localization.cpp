@@ -2,6 +2,9 @@
 #include "mainwindow.hpp"
 
 #include <QApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTimer>
 #include <ament_index_cpp/get_package_share_directory.hpp>
 #include <yaml-cpp/yaml.h>
@@ -226,7 +229,8 @@ LocalizationApp::LocalizationApp(MainWindow& window)
       visionAlinNode(std::make_shared<VisionAlinModeSubscriber>()),
       imuNode(std::make_shared<ImuSubscriber>()),
       ikCoordNode(std::make_shared<IkCoordSubscriber>()),
-      worldModelNode(std::make_shared<WorldModelPublisher>())
+      worldModelNode(std::make_shared<WorldModelPublisher>()),
+      mclDebugPublisher(visionNode->create_publisher<std_msgs::msg::String>("/mcl_debug", 10))
 {
     updateOdomRadiusMode();
     std::array<Landmarks, 26> landmarks;
@@ -619,7 +623,24 @@ void LocalizationApp::correctPose(const VisionObservation& observation, std::int
     }
     odometryLogLines[VisionYaw] = QStringLiteral("[Vision yaw]\n") + yawLog;
     RCLCPP_INFO(visionNode->get_logger(), "[Vision yaw] %s", qPrintable(yawLog));
-    mcl.calculateWeights(observation);
+    QJsonArray matches;
+    for (const auto& match : mcl.calculateWeights(observation))
+    {
+        matches.append(QJsonObject{
+            {"detection_id", static_cast<int>(match.detection_id)},
+            {"map_landmark_id", static_cast<int>(match.map_landmark_id)},
+            {"residual_m", match.residual_m}
+        });
+    }
+    const QJsonObject frame{
+        {"robot_id", robotId},
+        {"image_ns", static_cast<qint64>(image_ns)},
+        {"matches", matches}
+    };
+    std_msgs::msg::String debugMessage;
+    debugMessage.data = QJsonDocument(frame).toJson(QJsonDocument::Compact).toStdString();
+    mclDebugPublisher->publish(debugMessage);
+
     mcl.resample();
 
     const RobotPose mclPose = mcl.estimatePose();

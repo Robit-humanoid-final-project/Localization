@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 #include "particle.hpp"
@@ -33,6 +34,13 @@ struct ObservationConfig
     std::array<LandmarkConfig, 3> landmarks{}; // Vision type 순서 L, T, X
 };
 
+struct LandmarkMatch
+{
+    std::uint8_t detection_id;
+    std::size_t map_landmark_id;
+    double residual_m;
+};
+
 class MCL
 {
 public:
@@ -58,8 +66,8 @@ public:
     // Particle 접근
     const std::vector<Particle>& getParticles() const;
 
-    // Vision Observation을 이용한 Weight 계산
-    void calculateWeights(const VisionObservation& observation);
+    // 가중치를 계산하고 최대 가중치 파티클의 매칭을 반환한다.
+    std::vector<LandmarkMatch> calculateWeights(const VisionObservation& observation);
 
     //가중치 계산
     void prediction(const OdometryMove& move);
@@ -88,7 +96,8 @@ private:
     std::array<Landmarks, 26> landmarks_;
     ObservationConfig observation_config_;
     void prepareLandmark(LandmarkObservation& landmark) const;
-    double calculateFrameLogLikelihood(const Particle& particle, const VisionObservation& observation) const;
+    double calculateFrameLogLikelihood(const Particle& particle, const VisionObservation& observation,
+                                       std::vector<LandmarkMatch>* matches = nullptr) const;
 
     // MCL 파라미터
     double sensor_sigma_;

@@ -11,6 +11,7 @@ find_package(Qt6 REQUIRED COMPONENTS Widgets UiTools)
 find_package(ament_cmake REQUIRED)
 find_package(ament_index_cpp REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(std_msgs REQUIRED)
 find_package(humanoid_interfaces REQUIRED)
 find_package(gamecontroller REQUIRED)
 find_package(Threads REQUIRED)
@@ -47,6 +48,7 @@ target_link_libraries(localization
 ament_target_dependencies(localization
     ament_index_cpp
     rclcpp
+    std_msgs
     humanoid_interfaces
     gamecontroller
 )
