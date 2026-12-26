@@ -21,6 +21,12 @@ mcl:
   g_landmark_filter:
     min_bbox_area: 900.0          # BBOX 최소 면적 (px²), 예시값이므로 실측 후 조정
     other_landmark_threshold: 0  # G 이외 랜드마크가 이 개수 이상이면 G 제외, 0이면 항상 제외
+
+  landmark_mcl_gate:
+    enabled: true         # false면 기존 위치 추정 동작 사용
+    min_count: 3          # G 필터 적용 후 최소 검출 개수
+    hold_time_sec: 2.0    # 최소 개수를 연속으로 유지해야 하는 시간(초)
+
   use_taskplanner_mode: true  # true: Playing에서만 비전 보정 / false: 모드와 무관하게 비전 보정
 
   minus_enabled: false     # true: MCL 전환 후 중앙선 밀림 제한, false: 제한 해제

@@ -121,7 +121,7 @@ ObservationConfig loadObservationConfig(const YAML::Node& config)
 
 // YAML 설정을 읽어 파티클 필터를 생성
 MCL loadMcl(int robotId, bool& useTaskplannerMode, bool& middleLineOver, bool& restrictParticleX,
-            double& min_bbox_area, int& other_landmark_threshold,
+            GoalLandmarkFilter& goalFilter, std::optional<LandmarkMclGateConfig>& landmarkGate,
             bool& mclCorrectionLimit, double& maxMclCorrection,
             bool& odomRadiusLimit, double& odomRadius,
             bool& onlyAlinMode, bool& alinPoseFix, double& alinFixTime,
@@ -178,8 +178,18 @@ MCL loadMcl(int robotId, bool& useTaskplannerMode, bool& middleLineOver, bool& r
     }
 
     const auto gFilter = config["g_landmark_filter"];
-    min_bbox_area = gFilter["min_bbox_area"].as<double>();
-    other_landmark_threshold = gFilter["other_landmark_threshold"].as<int>();
+    goalFilter.min_bbox_area = gFilter["min_bbox_area"].as<double>();
+    goalFilter.other_landmark_threshold = gFilter["other_landmark_threshold"].as<int>();
+
+    const auto gate = config["landmark_mcl_gate"];
+    if (gate && gate["enabled"].as<bool>(false))
+    {
+        const int minCount = gate["min_count"] ? gate["min_count"].as<int>() : 3;
+        const double holdTime = gate["hold_time_sec"] ? gate["hold_time_sec"].as<double>() : 2.0;
+        if (minCount < 1 || !std::isfinite(holdTime) || holdTime < 0.0)
+            throw std::runtime_error("landmark_mcl_gate: min_count는 1 이상, hold_time_sec는 0 이상의 유한한 값이어야 합니다.");
+        landmarkGate.emplace(LandmarkMclGateConfig{minCount, holdTime});
+    }
     const auto prediction = config["prediction"];
     const auto resampling = config["resampling"];
     MclInitConfig init;
@@ -225,14 +235,14 @@ LocalizationApp::LocalizationApp(MainWindow& window)
     : mainWindow(window),
       robotId(loadRobotId()),
       mcl(loadMcl(robotId, useTaskplannerMode, middleLineOver, restrictParticleX,
-                  min_bbox_area, other_landmark_threshold,
+                  goalFilter, landmarkGate,
                   mclCorrectionLimit, maxMclCorrection,
                   odomRadiusLimit, odomRadius,
                   onlyAlinMode, alinPoseFix, alinFixTime, kx, ky, pitchConstraint)),
       odomPose(mcl.estimatePose()),
       estimatedPose(mcl.estimatePose()),
       gameStateNode(std::make_shared<GameStateSubscriber>()),
-      visionNode(std::make_shared<VisionSubscriber>()),
+      visionNode(std::make_shared<VisionSubscriber>(goalFilter, landmarkGate)),
       visionAlinNode(std::make_shared<VisionAlinModeSubscriber>()),
       imuNode(std::make_shared<ImuSubscriber>(std::move(pitchConstraint))),
       ikCoordNode(std::make_shared<IkCoordSubscriber>()),
@@ -378,6 +388,10 @@ void LocalizationApp::Only_alin_mode()
                     robotId, estimatedPose.x, estimatedPose.y, estimatedPose.yaw);
     }
 
+    if (!visionNode->allowsLandmarkMcl())
+    {
+        estimatedPose = odomPose;
+    }
     updateMiddleLineState();
     updateVision(enableVisionCorrection);
 }
@@ -425,7 +439,7 @@ void LocalizationApp::updateImu(bool yawOnly)
         if (resumeMcl)
             mainWindow.updateParticles(mcl.getParticles());
         applied_yaw_deg = imu_world_yaw * 180.0 / M_PI;
-        if (yawOnly || pitchOdometryActive)
+        if (yawOnly || pitchOdometryActive || !visionNode->allowsLandmarkMcl())
         {
             estimatedPose.yaw = imu_world_yaw;
         }
@@ -509,7 +523,7 @@ void LocalizationApp::updateOdometry()
             mainWindow.updateParticles(mcl.getParticles());
         }
 
-        if (pitchOdometryActive)
+        if (pitchOdometryActive || !visionNode->allowsLandmarkMcl())
         {
             estimatedPose = odomPose;
         }
@@ -621,7 +635,7 @@ void LocalizationApp::updateVision(bool enableCorrection)
                 detections.begin(), detections.end(),
                 [this, other_count](const auto& landmark) {
                     return landmark.type == 3 &&
-                           !G_landmark_filter(landmark.bbox_area, other_count);
+                           !goalFilter.allows(landmark.bbox_area, other_count);
                 }), detections.end());
 
             if (!detections.empty())
@@ -630,26 +644,14 @@ void LocalizationApp::updateVision(bool enableCorrection)
             }
         }
     }
+    if (!visionNode->allowsLandmarkMcl())
+    {
+        estimatedPose = odomPose;
+        mainWindow.updateRobotPose(estimatedPose);
+    }
     mainWindow.updateVisionObject(liveObservation, estimatedPose);
     publishWorldModel(liveObservation);
     mainWindow.setVisionLog(makeVisionLogText(liveObservation));
-}
-
-bool LocalizationApp::G_landmark_filter(double bbox_area, int other_landmark_count) const
-{
-    // 다른 Landmark가 기준 개수 이상이면 G 제외
-    if (other_landmark_count >= other_landmark_threshold)
-    {
-        return false;
-    }
-
-    // 면적이 없거나 유효하지 않거나 임계값보다 작으면 G 제외
-    if (!std::isfinite(bbox_area) || bbox_area < min_bbox_area)
-    {
-        return false;
-    }
-
-    return true;
 }
 
 // 촬영 시점과 적용 시점의 yaw 차이를 기록하고 랜드마크 가중치로 리샘플링해 자세를 보정

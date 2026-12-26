@@ -1,9 +1,23 @@
 #include "subscribe/vision_subscriber.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <mutex>
 
-VisionSubscriber::VisionSubscriber()
-    : Node("mcl_vision_subscriber")
+namespace
+{
+constexpr auto MAX_VISION_GAP = std::chrono::milliseconds(250);
+}
+
+bool GoalLandmarkFilter::allows(double bbox_area, int other_count) const
+{
+    return other_count < other_landmark_threshold &&
+           std::isfinite(bbox_area) && !(bbox_area < min_bbox_area);
+}
+
+VisionSubscriber::VisionSubscriber(GoalLandmarkFilter goalFilter,
+                                   std::optional<LandmarkMclGateConfig> landmarkGate)
+    : Node("mcl_vision_subscriber"), goal_filter_(goalFilter), landmark_gate_(landmarkGate)
 {
     vision_subscription_ = create_subscription<VisionMsg>(
         "/vision_packages",
@@ -34,9 +48,55 @@ bool VisionSubscriber::takeNewObservation(VisionObservation& observation)
         return false;
     }
 
+    if (landmark_gate_ && !allowsLandmarkMclLocked(Clock::now()))
+    {
+        has_new_observation_ = false;
+        return false;
+    }
     observation = latest_observation_;
     has_new_observation_ = false;
     return true;
+}
+
+bool VisionSubscriber::allowsLandmarkMcl() const
+{
+    if (!landmark_gate_)
+    {
+        return true;
+    }
+    std::lock_guard<std::mutex> lock(observation_mutex_);
+    return allowsLandmarkMclLocked(Clock::now());
+}
+
+bool VisionSubscriber::allowsLandmarkMclLocked(Clock::time_point now) const
+{
+    return landmark_streak_start_ && now - last_observation_at_ < MAX_VISION_GAP &&
+           last_observation_at_ - *landmark_streak_start_ >=
+               std::chrono::duration<double>(landmark_gate_->hold_time_sec);
+}
+
+void VisionSubscriber::updateLandmarkGate(const VisionObservation& observation, Clock::time_point now)
+{
+    if (now - last_observation_at_ >= MAX_VISION_GAP)
+    {
+        landmark_streak_start_.reset();
+    }
+    last_observation_at_ = now;
+
+    const auto& detections = observation.detections;
+    const int other_count = static_cast<int>(std::count_if(
+        detections.begin(), detections.end(), [](const auto& detection) { return detection.type != 3; }));
+    const auto count = std::count_if(detections.begin(), detections.end(), [&](const auto& detection) {
+        return detection.type != 3 || goal_filter_.allows(detection.bbox_area, other_count);
+    });
+    if (observation.status != VisionStatus::OK || count < landmark_gate_->min_count)
+    {
+        landmark_streak_start_.reset();
+    }
+    else if (!landmark_streak_start_)
+    {
+        landmark_streak_start_ = now;
+    }
 }
 
 void VisionSubscriber::VisionCallback(const VisionMsg& msg)
@@ -86,6 +146,10 @@ void VisionSubscriber::VisionCallback(const VisionMsg& msg)
 
     {
         std::lock_guard<std::mutex> lock(observation_mutex_);
+        if (landmark_gate_)
+        {
+            updateLandmarkGate(observation, Clock::now());
+        }
         latest_observation_ = observation;
         has_observation_ = true;
         has_new_observation_ = true;
