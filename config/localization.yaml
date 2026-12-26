@@ -25,7 +25,7 @@ mcl:
   landmark_mcl_gate:
     enabled: true         # false면 기존 위치 추정 동작 사용
     min_count: 3          # G 필터 적용 후 최소 검출 개수
-    hold_time_sec: 2.0    # 최소 개수를 연속으로 유지해야 하는 시간(초)
+    hold_time_sec: 1.0    # 최소 개수를 연속으로 유지해야 하는 시간(초)
 
   use_taskplanner_mode: true  # true: Playing에서만 비전 보정 / false: 모드와 무관하게 비전 보정
 
