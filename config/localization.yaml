@@ -13,7 +13,7 @@ mcl:
   alin_pose_fix: true         # false: ALIGN 중 Odometry와 IMU만 사용
   alin_fix_time: 2.5          # 초 단위, 예: 5.0이면 ALIGN 5초 이후 좌표 이동 및 고정
 
-  mcl_correction_limit: false   # false면 기존 MCL 추정 위치 그대로 사용
+  mcl_correction_limit: true   # false면 기존 MCL 추정 위치 그대로 사용
   max_mcl_correction: 0.02     # MCL 이동 거리 제한(m)
   odom_radius_limit: false      # yaw가 +X 기준 ±30도 이내면 제한 활성화, ±35도 밖이면 해제
   odom_radius: 0.10            # Odometry 중심 반경(m)
