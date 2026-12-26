@@ -25,6 +25,7 @@ public:
 private:
     void Only_alin_mode();
     void updateImu(bool yawOnly = false);
+    void recent_mcl_based();
     void updateOdomRadiusMode();
     void discardIkUpdates();
     void updateOdometry();
@@ -50,6 +51,7 @@ private:
     bool alinPoseFixed{false};
     std::uint64_t lastAlinSequence{0};
     bool mclEnabled{false};
+    bool landmarkOdometryActive{false};
     bool pitchOdometryActive{false};
     double startTime{-1.0};
     double kx{1.336};

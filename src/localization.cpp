@@ -296,6 +296,7 @@ int LocalizationApp::run(QApplication& app)
 // ALIGN 중 위치 추정 방식을 전환하고, 그 외에는 기존 로직 유지
 void LocalizationApp::Only_alin_mode()
 {
+    recent_mcl_based();
     const auto state = visionAlinNode->getState();
     const int alin_mode = state.vision_mode;
     const double alin_time = state.duration;
@@ -388,10 +389,6 @@ void LocalizationApp::Only_alin_mode()
                     robotId, estimatedPose.x, estimatedPose.y, estimatedPose.yaw);
     }
 
-    if (!visionNode->allowsLandmarkMcl())
-    {
-        estimatedPose = odomPose;
-    }
     updateMiddleLineState();
     updateVision(enableVisionCorrection);
 }
@@ -439,7 +436,7 @@ void LocalizationApp::updateImu(bool yawOnly)
         if (resumeMcl)
             mainWindow.updateParticles(mcl.getParticles());
         applied_yaw_deg = imu_world_yaw * 180.0 / M_PI;
-        if (yawOnly || pitchOdometryActive || !visionNode->allowsLandmarkMcl())
+        if (yawOnly || pitchOdometryActive || landmarkOdometryActive)
         {
             estimatedPose.yaw = imu_world_yaw;
         }
@@ -457,6 +454,21 @@ void LocalizationApp::updateImu(bool yawOnly)
             .arg(yaw_deg, 0, 'f', 2)
             .arg(imu_world_yaw, 0, 'f', 4)});
     }
+}
+
+void LocalizationApp::recent_mcl_based()
+{
+    const bool useOdometry = !visionNode->allowsLandmarkMcl();
+    if (useOdometry && !landmarkOdometryActive)
+    {
+        // MCL 종료 시점의 월드 자세에서 다음 IK 이동량을 누적한다.
+        odomPose = estimatedPose;
+        if (odomRadiusActive)
+        {
+            mcl.setPositionConstraint(odomPose.x, odomPose.y, odomRadius);
+        }
+    }
+    landmarkOdometryActive = useOdometry;
 }
 
 // +X 방향 부근에서는 Odometry 반경 제한, 그 밖에서는 MCL 위치 보정 사용.
@@ -523,7 +535,7 @@ void LocalizationApp::updateOdometry()
             mainWindow.updateParticles(mcl.getParticles());
         }
 
-        if (pitchOdometryActive || !visionNode->allowsLandmarkMcl())
+        if (pitchOdometryActive || landmarkOdometryActive)
         {
             estimatedPose = odomPose;
         }
@@ -644,7 +656,8 @@ void LocalizationApp::updateVision(bool enableCorrection)
             }
         }
     }
-    if (!visionNode->allowsLandmarkMcl())
+    recent_mcl_based();
+    if (landmarkOdometryActive)
     {
         estimatedPose = odomPose;
         mainWindow.updateRobotPose(estimatedPose);
