@@ -122,7 +122,7 @@ ObservationConfig loadObservationConfig(const YAML::Node& config)
 // YAML 설정을 읽어 파티클 필터를 생성
 MCL loadMcl(int robotId, bool& useTaskplannerMode, bool& middleLineOver, bool& restrictParticleX,
             GoalLandmarkFilter& goalFilter, std::optional<LandmarkMclGateConfig>& landmarkGate,
-            bool& mclCorrectionLimit, double& maxMclCorrection,
+            std::optional<double>& jumpThreshold, bool& mclCorrectionLimit, double& maxMclCorrection,
             bool& odomRadiusLimit, double& odomRadius,
             bool& onlyAlinMode, bool& alinPoseFix, double& alinFixTime,
             double& kx, double& ky, std::optional<PitchMclConstraint>& pitchConstraint)
@@ -181,6 +181,15 @@ MCL loadMcl(int robotId, bool& useTaskplannerMode, bool& middleLineOver, bool& r
     goalFilter.min_bbox_area = gFilter["min_bbox_area"].as<double>();
     goalFilter.other_landmark_threshold = gFilter["other_landmark_threshold"].as<int>();
 
+    const auto jump = config["landmark_jump_filter"];
+    if (jump && jump["enabled"].as<bool>(false))
+    {
+        const double threshold = jump["threshold"].as<double>();
+        if (!std::isfinite(threshold) || threshold <= 0.0)
+            throw std::runtime_error("landmark_jump_filter.threshold는 0보다 큰 유한한 값이어야 합니다.");
+        jumpThreshold = threshold;
+    }
+
     const auto gate = config["landmark_mcl_gate"];
     if (gate && gate["enabled"].as<bool>(false))
     {
@@ -236,7 +245,7 @@ LocalizationApp::LocalizationApp(MainWindow& window)
       robotId(loadRobotId()),
       mcl(loadMcl(robotId, useTaskplannerMode, middleLineOver, restrictParticleX,
                   goalFilter, landmarkGate,
-                  mclCorrectionLimit, maxMclCorrection,
+                  jumpThreshold, mclCorrectionLimit, maxMclCorrection,
                   odomRadiusLimit, odomRadius,
                   onlyAlinMode, alinPoseFix, alinFixTime, kx, ky, pitchConstraint)),
       odomPose(mcl.estimatePose()),
@@ -375,6 +384,7 @@ void LocalizationApp::Only_alin_mode()
         if (odomRadiusActive)
             mcl.clearPositionConstraint();
         mcl.resetToConfiguredPose();
+        visionNode->setJumpFilter(std::nullopt, trackingPose);
         odomPose = mcl.estimatePose();
         odomRadiusActive = false;
         estimatedPose = mcl.estimatePose();
@@ -389,6 +399,12 @@ void LocalizationApp::Only_alin_mode()
                     robotId, estimatedPose.x, estimatedPose.y, estimatedPose.yaw);
     }
 
+    if (jumpThreshold)
+    {
+        trackingPose.yaw = odomPose.yaw;
+        const bool active = gameStateNode->isPlaying() && enableVisionCorrection && !pitchOdometryActive;
+        visionNode->setJumpFilter(active ? jumpThreshold : std::nullopt, trackingPose);
+    }
     updateMiddleLineState();
     updateVision(enableVisionCorrection);
 }
@@ -520,6 +536,10 @@ void LocalizationApp::updateOdometry()
         const double sin_yaw = std::sin(odomPose.yaw);
         odomPose.x += move.dx * cos_yaw - move.dy * sin_yaw;
         odomPose.y += move.dx * sin_yaw + move.dy * cos_yaw;
+
+        // MCL 전환 시 odomPose가 재설정되므로 실제 IK 이동량만 누적한다.
+        trackingPose.x += odomPose.x - beforeOdometry.x;
+        trackingPose.y += odomPose.y - beforeOdometry.y;
 
         RobotPose beforePrediction{};
         RobotPose afterPrediction{};

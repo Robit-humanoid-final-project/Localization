@@ -54,8 +54,22 @@ bool VisionSubscriber::takeNewObservation(VisionObservation& observation)
         return false;
     }
     observation = latest_observation_;
+    observation.detections = mcl_detections_;
     has_new_observation_ = false;
     return true;
+}
+
+void VisionSubscriber::setJumpFilter(std::optional<double> threshold, const RobotPose& pose)
+{
+    std::lock_guard<std::mutex> lock(observation_mutex_);
+    if (jump_threshold_ != threshold)
+    {
+        jump_filter_.clear();
+        landmark_streak_start_.reset();
+        has_new_observation_ = false;
+    }
+    jump_threshold_ = threshold;
+    tracking_pose_ = pose;
 }
 
 bool VisionSubscriber::allowsLandmarkMcl() const
@@ -146,11 +160,20 @@ void VisionSubscriber::VisionCallback(const VisionMsg& msg)
 
     {
         std::lock_guard<std::mutex> lock(observation_mutex_);
-        if (landmark_gate_)
+        const auto now = Clock::now();
+        latest_observation_ = observation; // 화면과 월드 모델은 원본 유지
+        if (jump_threshold_)
         {
-            updateLandmarkGate(observation, Clock::now());
+            if (now - last_observation_at_ >= MAX_VISION_GAP || observation.status != VisionStatus::OK)
+                jump_filter_.clear();
+            if (observation.status == VisionStatus::OK)
+                jump_filter_.apply(observation.detections, tracking_pose_, *jump_threshold_);
         }
-        latest_observation_ = observation;
+        if (landmark_gate_)
+            updateLandmarkGate(observation, now);
+        else
+            last_observation_at_ = now;
+        mcl_detections_ = std::move(observation.detections);
         has_observation_ = true;
         has_new_observation_ = true;
     }

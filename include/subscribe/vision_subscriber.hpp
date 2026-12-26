@@ -9,6 +9,7 @@
 #include <humanoid_interfaces/msg/vision2_local_observ.hpp>
 
 #include "vision_observation.hpp"
+#include "landmark_jump_filter.hpp"
 
 struct GoalLandmarkFilter
 {
@@ -34,6 +35,7 @@ public:
     bool getLatestObservation(VisionObservation& observation) const;
     bool takeNewObservation(VisionObservation& observation);
     bool allowsLandmarkMcl() const;
+    void setJumpFilter(std::optional<double> threshold, const RobotPose& pose);
 
 private:
     using Clock = std::chrono::steady_clock;
@@ -47,6 +49,10 @@ private:
     rclcpp::Subscription<VisionMsg>::SharedPtr vision_subscription_;
     mutable std::mutex observation_mutex_;
     VisionObservation latest_observation_;
+    std::vector<LandmarkObservation> mcl_detections_;
+    LandmarkJumpFilter jump_filter_;
+    std::optional<double> jump_threshold_;
+    RobotPose tracking_pose_;
     std::optional<Clock::time_point> landmark_streak_start_;
     Clock::time_point last_observation_at_{};
     bool has_observation_ = false;

@@ -37,6 +37,8 @@ private:
     MainWindow& mainWindow;
     GoalLandmarkFilter goalFilter;
     std::optional<LandmarkMclGateConfig> landmarkGate;
+    std::optional<double> jumpThreshold;
+    RobotPose trackingPose;
     bool useTaskplannerMode{true};
     bool restrictParticleX{false};
     bool middleLineOver{false};

@@ -22,6 +22,10 @@ mcl:
     min_bbox_area: 900.0          # BBOX 최소 면적 (px²), 예시값이므로 실측 후 조정
     other_landmark_threshold: 0  # G 이외 랜드마크가 이 개수 이상이면 G 제외, 0이면 항상 제외
 
+  landmark_jump_filter:
+    enabled: true         # Playing 중 동일 ID의 좌표 급변 필터
+    threshold: 0.10       # 이동·회전 보상 후 이 거리 이상이면 제외 (m)
+
   landmark_mcl_gate:
     enabled: true         # false면 기존 위치 추정 동작 사용
     min_count: 3          # G 필터 적용 후 최소 검출 개수
