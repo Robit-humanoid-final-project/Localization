@@ -8,9 +8,9 @@ mcl:
   alin_pose_fix: true         # false: ALIGN 중 Odometry와 IMU만 사용
   alin_fix_time: 2.5          # 초 단위, 예: 5.0이면 ALIGN 5초 이후 좌표 이동 및 고정
 
-  mcl_correction_limit: true   # false면 기존 MCL 추정 위치 그대로 사용
+  mcl_correction_limit: false   # false면 기존 MCL 추정 위치 그대로 사용
   max_mcl_correction: 0.02     # MCL 이동 거리 제한(m)
-  odom_radius_limit: true      # yaw가 +X 기준 ±30도 이내면 제한 활성화, ±35도 밖이면 해제
+  odom_radius_limit: false      # yaw가 +X 기준 ±30도 이내면 제한 활성화, ±35도 밖이면 해제
   odom_radius: 0.10            # Odometry 중심 반경(m)
 
   g_landmark_filter:
@@ -18,9 +18,9 @@ mcl:
     other_landmark_threshold: 0  # G 이외 랜드마크가 이 개수 이상이면 G 제외, 0이면 항상 제외
   use_taskplanner_mode: true  # true: Playing에서만 비전 보정 / false: 모드와 무관하게 비전 보정
 
-  minus_enabled: true     # true: MCL 전환 후 중앙선 밀림 제한, false: 제한 해제
+  minus_enabled: false     # true: MCL 전환 후 중앙선 밀림 제한, false: 제한 해제
 
-  middle_line_over: true       # Playing 중 x > 0을 3초 유지하면 비전 보정 시작
+  middle_line_over: false       # Playing 중 x > 0을 3초 유지하면 비전 보정 시작
   init:
     mode: true                  # true: 로봇을 시작 위치에 두고 시작(robot1,2 별개로) / false: 로봇을 아무 곳에 두고 시작
     poses:                      # robot_id별 시작 위치, yaw 단위: rad
