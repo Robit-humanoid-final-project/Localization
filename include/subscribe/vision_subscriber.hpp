@@ -32,8 +32,8 @@ public:
 
     VisionSubscriber(GoalLandmarkFilter goalFilter,
                      std::optional<LandmarkMclGateConfig> landmarkGate);
-    bool getLatestObservation(VisionObservation& observation) const;
-    bool takeNewObservation(VisionObservation& observation);
+    bool readFrame(VisionObservation& live, std::optional<VisionObservation>& fresh,
+                   bool& retainLandmarks);
     bool allowsLandmarkMcl() const;
     void setJumpFilter(std::optional<double> threshold, const RobotPose& pose);
 

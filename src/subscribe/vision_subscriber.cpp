@@ -28,33 +28,24 @@ VisionSubscriber::VisionSubscriber(GoalLandmarkFilter goalFilter,
         });
 }
 
-bool VisionSubscriber::getLatestObservation(VisionObservation& observation) const
+// 한 번의 잠금으로 화면과 MCL에 동일한 프레임을 전달한다.
+bool VisionSubscriber::readFrame(VisionObservation& live, std::optional<VisionObservation>& fresh,
+                                 bool& retainLandmarks)
 {
     std::lock_guard<std::mutex> lock(observation_mutex_);
+    fresh.reset();
     if (!has_observation_)
-    {
         return false;
-    }
 
-    observation = latest_observation_;
-    return true;
-}
-
-bool VisionSubscriber::takeNewObservation(VisionObservation& observation)
-{
-    std::lock_guard<std::mutex> lock(observation_mutex_);
-    if (!has_new_observation_)
+    const auto now = Clock::now();
+    live = latest_observation_;
+    const bool allowed = !landmark_gate_ || allowsLandmarkMclLocked(now);
+    retainLandmarks = !has_new_observation_ && allowed && now - last_observation_at_ < MAX_VISION_GAP;
+    if (has_new_observation_ && allowed)
     {
-        return false;
+        fresh = live;
+        fresh->detections = mcl_detections_;
     }
-
-    if (landmark_gate_ && !allowsLandmarkMclLocked(Clock::now()))
-    {
-        has_new_observation_ = false;
-        return false;
-    }
-    observation = latest_observation_;
-    observation.detections = mcl_detections_;
     has_new_observation_ = false;
     return true;
 }

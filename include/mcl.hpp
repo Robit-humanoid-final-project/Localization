@@ -67,7 +67,8 @@ public:
     const std::vector<Particle>& getParticles() const;
 
     // 가중치를 계산하고 최대 가중치 파티클의 매칭을 반환한다.
-    std::vector<LandmarkMatch> calculateWeights(const VisionObservation& observation);
+    std::vector<LandmarkMatch> calculateWeights(
+        const VisionObservation& observation, std::vector<LandmarkObservation>& usedLandmarks);
 
     //가중치 계산
     void prediction(const OdometryMove& move);
@@ -97,7 +98,7 @@ private:
     ObservationConfig observation_config_;
     void prepareLandmark(LandmarkObservation& landmark) const;
     double calculateFrameLogLikelihood(const Particle& particle, const VisionObservation& observation,
-                                       std::vector<LandmarkMatch>* matches = nullptr) const;
+                                       std::vector<LandmarkMatch>* matches, std::vector<bool>* used) const;
 
     // MCL 파라미터
     double sensor_sigma_;

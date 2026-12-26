@@ -34,6 +34,7 @@ private:
     void correctPose(const VisionObservation& observation, std::int64_t image_ns);
     void publishWorldModel(const VisionObservation& observation);
 
+    std::vector<LandmarkObservation> displayedLandmarks;
     MainWindow& mainWindow;
     GoalLandmarkFilter goalFilter;
     std::optional<LandmarkMclGateConfig> landmarkGate;

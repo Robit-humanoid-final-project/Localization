@@ -643,15 +643,21 @@ void LocalizationApp::updateMiddleLineState()
 void LocalizationApp::updateVision(bool enableCorrection)
 {
     VisionObservation liveObservation;
-    if (!visionNode->getLatestObservation(liveObservation))
+    std::optional<VisionObservation> fresh;
+    bool retainLandmarks = false;
+    if (!visionNode->readFrame(liveObservation, fresh, retainLandmarks))
     {
         return;
     }
 
-    VisionObservation newObservation;
-    if (visionNode->takeNewObservation(newObservation) && enableCorrection && !pitchOdometryActive &&
-        newObservation.status == VisionStatus::OK && !newObservation.detections.empty())
+    if (!retainLandmarks || !enableCorrection || pitchOdometryActive ||
+        (middleLineOver ? !mclEnabled : useTaskplannerMode && !gameStateNode->isPlaying()))
+        displayedLandmarks.clear();
+
+    if (fresh && enableCorrection && !pitchOdometryActive &&
+        fresh->status == VisionStatus::OK && !fresh->detections.empty())
     {
+        auto& newObservation = *fresh;
         const std::int64_t image_ns = newObservation.stamp_sec * 1'000'000'000LL
             + newObservation.stamp_nanosec;
         const bool allowCorrection = middleLineOver
@@ -682,8 +688,9 @@ void LocalizationApp::updateVision(bool enableCorrection)
         estimatedPose = odomPose;
         mainWindow.updateRobotPose(estimatedPose);
     }
-    mainWindow.updateVisionObject(liveObservation, estimatedPose);
     publishWorldModel(liveObservation);
+    liveObservation.detections = displayedLandmarks;
+    mainWindow.updateVisionObject(liveObservation, estimatedPose);
     mainWindow.setVisionLog(makeVisionLogText(liveObservation));
 }
 
@@ -702,7 +709,7 @@ void LocalizationApp::correctPose(const VisionObservation& observation, std::int
     odometryLogLines[VisionYaw] = QStringLiteral("[Vision yaw]\n") + yawLog;
     RCLCPP_INFO(visionNode->get_logger(), "[Vision yaw] %s", qPrintable(yawLog));
     QJsonArray matches;
-    for (const auto& match : mcl.calculateWeights(observation))
+    for (const auto& match : mcl.calculateWeights(observation, displayedLandmarks))
     {
         matches.append(QJsonObject{
             {"detection_id", static_cast<int>(match.detection_id)},
@@ -710,6 +717,8 @@ void LocalizationApp::correctPose(const VisionObservation& observation, std::int
             {"residual_m", match.residual_m}
         });
     }
+    displayedLandmarks.erase(std::remove_if(displayedLandmarks.begin(), displayedLandmarks.end(),
+        [](const auto& landmark) { return landmark.type > 2; }), displayedLandmarks.end());
     const QJsonObject frame{
         {"robot_id", robotId},
         {"image_ns", static_cast<qint64>(image_ns)},

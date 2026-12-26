@@ -44,13 +44,13 @@ QString makeVisionLogText(const VisionObservation& observation)
     QString text = QStringLiteral("LIVE /vision_packages\nStatus: %1\n")
         .arg(status);
 
-    text += QStringLiteral("Landmarks: %1\n")
+    text += QStringLiteral("MCL Landmarks: %1\n")
         .arg(static_cast<int>(observation.detections.size()));
 
     for (const auto& detection : observation.detections)
     {
         text += QStringLiteral("  type=%1 id=%2 confidence=%3 x=%4 y=%5\n")
-            .arg(static_cast<int>(detection.type))
+            .arg(QStringLiteral("LTX").mid(detection.type, 1))
             .arg(static_cast<int>(detection.detection_id))
             .arg(detection.confidence, 0, 'f', 2)
             .arg(detection.x, 0, 'f', 3)
@@ -261,36 +261,19 @@ protected:
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
 
-        // 핑크색 L 타입 랜드마크 표시(디버깅용)
+        const std::array<QColor, 3> colors{
+            QColor(255, 105, 180), QColor(65, 205, 255), QColor(255, 210, 40)};
         for (const auto& landmark : observation_.detections)
         {
-            if (landmark.type != 0)
+            if (landmark.type >= colors.size())
                 continue;
 
             const QPointF point = robotToPixel(landmark.x, landmark.y);
-
-            painter.setBrush(QColor(255, 105, 180));
+            painter.setBrush(colors[landmark.type]);
             painter.setPen(QPen(Qt::black, 1));
             painter.drawEllipse(point, 8.0, 8.0);
-            painter.drawText(
-                point + QPointF(10.0, -10.0),
-                QStringLiteral("L%1").arg(landmark.detection_id));
-        }
-
-        // 검정색 G 타입 랜드마크 표시(디버깅용)
-        for (const auto& landmark : observation_.detections)
-        {
-            if (landmark.type != 3)
-                continue;
-
-            const QPointF point = robotToPixel(landmark.x, landmark.y);
-
-            painter.setBrush(QColor(0, 0, 0));
-            painter.setPen(QPen(Qt::black, 1));
-            painter.drawEllipse(point, 8.0, 8.0);
-            painter.drawText(
-                point + QPointF(10.0, -10.0),
-                QStringLiteral("G%1").arg(landmark.detection_id));
+            painter.drawText(point + QPointF(10.0, -10.0),
+                QStringLiteral("%1%2").arg(QStringLiteral("LTX").at(landmark.type)).arg(landmark.detection_id));
         }
 
         for (const auto& ball : observation_.ball)
