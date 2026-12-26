@@ -51,10 +51,12 @@ private:
     bool alinPoseFixed{false};
     std::uint64_t lastAlinSequence{0};
     bool mclEnabled{false};
+    bool pitchOdometryActive{false};
     double startTime{-1.0};
     double kx{1.336};
     double ky{4.241};
     const int robotId;
+    std::optional<PitchMclConstraint> pitchConstraint;
     MCL mcl;
     RobotPose odomPose;
     RobotPose estimatedPose;

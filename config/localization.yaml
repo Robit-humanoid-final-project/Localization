@@ -4,6 +4,11 @@ odometry:
   2: {kx: 1.666, ky: 4.222} # robot_id: 2
 
 mcl:
+  pitch_mcl_constrain:
+    enabled: true
+    window_sec: 0.20          # Pitch 평균 각속도 계산 구간 (s)
+    rate_limit_rad_s: 1.0     # MCL 중지 임계값 (rad/s)
+
   only_alin_mode: true        # false: 변경 전 Localization 로직 사용
   alin_pose_fix: true         # false: ALIGN 중 Odometry와 IMU만 사용
   alin_fix_time: 2.5          # 초 단위, 예: 5.0이면 ALIGN 5초 이후 좌표 이동 및 고정

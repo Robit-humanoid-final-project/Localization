@@ -10,13 +10,15 @@
 #include <rclcpp/rclcpp.hpp>
 #include <humanoid_interfaces/msg/imu_msg.hpp>
 
+#include "Pitch_MCL_constrain.hpp"
+
 class ImuSubscriber : public rclcpp::Node
 {
 public:
     using ImuMsg = humanoid_interfaces::msg::ImuMsg;
 
-    ImuSubscriber();
-    bool takeImuUpdate(double& yaw_deg, double& dyaw_rad);
+    explicit ImuSubscriber(std::optional<PitchMclConstraint> pitch_constraint = std::nullopt);
+    bool takeImuUpdate(double& yaw_deg, double& dyaw_rad, bool& use_pitch_odometry);
 
     std::optional<double> yawAtImageStamp(std::int64_t stamp_ns);
 
@@ -25,6 +27,7 @@ private:
 
     rclcpp::Subscription<ImuMsg>::SharedPtr imu_subscription_;
     std::mutex imu_mutex_;
+    std::optional<PitchMclConstraint> pitch_constraint_;
 
     // /Imu has no header. Samples use the subscriber ROS receipt time.
     std::deque<std::pair<std::int64_t, double>> yaw_history_;

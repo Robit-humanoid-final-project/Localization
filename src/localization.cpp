@@ -125,13 +125,20 @@ MCL loadMcl(int robotId, bool& useTaskplannerMode, bool& middleLineOver, bool& r
             bool& mclCorrectionLimit, double& maxMclCorrection,
             bool& odomRadiusLimit, double& odomRadius,
             bool& onlyAlinMode, bool& alinPoseFix, double& alinFixTime,
-            double& kx, double& ky)
+            double& kx, double& ky, std::optional<PitchMclConstraint>& pitchConstraint)
 {
     const auto package = ament_index_cpp::get_package_share_directory("localization");
     const auto path = package + "/config/localization.yaml";
     const auto root = YAML::LoadFile(path);
     const auto config = root["mcl"];
     const auto odometry = root["odometry"];
+
+    const auto pitchConfig = config["pitch_mcl_constrain"];
+    if (pitchConfig && pitchConfig["enabled"].as<bool>(false))
+    {
+        pitchConstraint.emplace(pitchConfig["window_sec"].as<double>(),
+                                pitchConfig["rate_limit_rad_s"].as<double>());
+    }
 
     if (odometry && odometry["enabled"].as<bool>(false))
     {
@@ -221,13 +228,13 @@ LocalizationApp::LocalizationApp(MainWindow& window)
                   min_bbox_area, other_landmark_threshold,
                   mclCorrectionLimit, maxMclCorrection,
                   odomRadiusLimit, odomRadius,
-                  onlyAlinMode, alinPoseFix, alinFixTime, kx, ky)),
+                  onlyAlinMode, alinPoseFix, alinFixTime, kx, ky, pitchConstraint)),
       odomPose(mcl.estimatePose()),
       estimatedPose(mcl.estimatePose()),
       gameStateNode(std::make_shared<GameStateSubscriber>()),
       visionNode(std::make_shared<VisionSubscriber>()),
       visionAlinNode(std::make_shared<VisionAlinModeSubscriber>()),
-      imuNode(std::make_shared<ImuSubscriber>()),
+      imuNode(std::make_shared<ImuSubscriber>(std::move(pitchConstraint))),
       ikCoordNode(std::make_shared<IkCoordSubscriber>()),
       worldModelNode(std::make_shared<WorldModelPublisher>()),
       mclDebugPublisher(visionNode->create_publisher<std_msgs::msg::String>("/mcl_debug", 10))
@@ -304,7 +311,8 @@ void LocalizationApp::Only_alin_mode()
                 mcl.clearPositionConstraint();
             estimatedPose.x = state.target_x;
             estimatedPose.y = state.target_y;
-            mcl.setPosition(state.target_x, state.target_y);
+            if (!pitchOdometryActive)
+                mcl.setPosition(state.target_x, state.target_y);
             odomPose.x = state.target_x;
             odomPose.y = state.target_y;
             if (odomRadiusActive)
@@ -386,15 +394,38 @@ void LocalizationApp::updateImu(bool yawOnly)
 {
     double yaw_deg = 0.0;
     double dyaw_rad = 0.0;
+    bool usePitchOdometry = false;
 
-    if (imuNode->takeImuUpdate(yaw_deg, dyaw_rad)) //yaw_deg: latest_yaw_deg_ / dyaw_rad: pending_dyaw_rad_
+    if (imuNode->takeImuUpdate(yaw_deg, dyaw_rad, usePitchOdometry))
     {
         const double imu_world_yaw = std::remainder(yaw_deg * M_PI / 180.0, 2.0 * M_PI);
-        mcl.setYawFromImu(imu_world_yaw);
         odomPose.yaw = imu_world_yaw;
+        const bool resumeMcl = pitchOdometryActive && !usePitchOdometry;
+        if (usePitchOdometry && !pitchOdometryActive)
+        {
+            odomPose.x = estimatedPose.x;
+            odomPose.y = estimatedPose.y;
+            if (odomRadiusActive)
+            {
+                mcl.clearPositionConstraint();
+                odomRadiusActive = false;
+            }
+        }
+        pitchOdometryActive = usePitchOdometry;
+        if (!pitchOdometryActive)
+        {
+            if (resumeMcl)
+            {
+                mcl.setParticleXRestriction(middleLineOver && mclEnabled && restrictParticleX);
+                mcl.setPosition(estimatedPose.x, estimatedPose.y);
+            }
+            mcl.setYawFromImu(imu_world_yaw);
+        }
         updateOdomRadiusMode();
+        if (resumeMcl)
+            mainWindow.updateParticles(mcl.getParticles());
         applied_yaw_deg = imu_world_yaw * 180.0 / M_PI;
-        if (yawOnly)
+        if (yawOnly || pitchOdometryActive)
         {
             estimatedPose.yaw = imu_world_yaw;
         }
@@ -417,7 +448,7 @@ void LocalizationApp::updateImu(bool yawOnly)
 // +X 방향 부근에서는 Odometry 반경 제한, 그 밖에서는 MCL 위치 보정 사용.
 void LocalizationApp::updateOdomRadiusMode()
 {
-    if (!odomRadiusLimit)
+    if (!odomRadiusLimit || pitchOdometryActive)
         return;
 
     const double absYaw = std::abs(std::remainder(odomPose.yaw, 2.0 * M_PI));
@@ -458,20 +489,31 @@ void LocalizationApp::updateOdometry()
         move.dy = (static_cast<double>(step_y_raw) / IK_COORD_UNITS_PER_METER) * ky;
         move.dyaw = 0.0;
 
-        const RobotPose beforePrediction = mcl.estimatePose();
         const RobotPose beforeOdometry = odomPose;
-        if (odomRadiusActive)
-            mcl.clearPositionConstraint();
-        mcl.prediction(move);
         const double cos_yaw = std::cos(odomPose.yaw);
         const double sin_yaw = std::sin(odomPose.yaw);
         odomPose.x += move.dx * cos_yaw - move.dy * sin_yaw;
         odomPose.y += move.dx * sin_yaw + move.dy * cos_yaw;
-        if (odomRadiusActive)
-            mcl.setPositionConstraint(odomPose.x, odomPose.y, odomRadius);
-        const RobotPose afterPrediction = mcl.estimatePose();
 
-        if (middleLineOver && !mclEnabled)
+        RobotPose beforePrediction{};
+        RobotPose afterPrediction{};
+        if (!pitchOdometryActive)
+        {
+            beforePrediction = mcl.estimatePose();
+            if (odomRadiusActive)
+                mcl.clearPositionConstraint();
+            mcl.prediction(move);
+            if (odomRadiusActive)
+                mcl.setPositionConstraint(odomPose.x, odomPose.y, odomRadius);
+            afterPrediction = mcl.estimatePose();
+            mainWindow.updateParticles(mcl.getParticles());
+        }
+
+        if (pitchOdometryActive)
+        {
+            estimatedPose = odomPose;
+        }
+        else if (middleLineOver && !mclEnabled)
         {
             estimatedPose.x += odomPose.x - beforeOdometry.x;
             estimatedPose.y += odomPose.y - beforeOdometry.y;
@@ -491,10 +533,10 @@ void LocalizationApp::updateOdometry()
         if (odomRadiusActive)
             estimatedPose = constrainToOdometry(estimatedPose, odomPose, odomRadius);
         mainWindow.updateRobotPose(estimatedPose);
-        mainWindow.updateParticles(mcl.getParticles());
         odometryLogLines[OdometryPose] =
-            QStringLiteral("[MCL pose after odometry]\nx=%1 m, y=%2 m, yaw=%3 rad\n"
-                           "Odom x=%4 m, y=%5 m, gap=%6 m")
+            QStringLiteral("[%1 pose after odometry]\nx=%2 m, y=%3 m, yaw=%4 rad\n"
+                           "Odom x=%5 m, y=%6 m, gap=%7 m")
+                .arg(pitchOdometryActive ? QStringLiteral("Odometry (Pitch)") : QStringLiteral("MCL"))
                 .arg(estimatedPose.x, 0, 'f', 4)
                 .arg(estimatedPose.y, 0, 'f', 4)
                 .arg(estimatedPose.yaw, 0, 'f', 4)
@@ -516,7 +558,8 @@ void LocalizationApp::updateMiddleLineState()
     if (!gameStateNode->isPlaying())
     {
         mclEnabled = false;
-        mcl.setParticleXRestriction(false);
+        if (!pitchOdometryActive)
+            mcl.setParticleXRestriction(false);
         startTime = -1.0;
         return;
     }
@@ -537,7 +580,7 @@ void LocalizationApp::updateMiddleLineState()
         if (now - startTime >= 3.0)
         {
             mclEnabled = true;
-            if (restrictParticleX)
+            if (restrictParticleX && !pitchOdometryActive)
             {
                 mcl.setParticleXRestriction(true);
                 mainWindow.updateParticles(mcl.getParticles());
@@ -560,7 +603,7 @@ void LocalizationApp::updateVision(bool enableCorrection)
     }
 
     VisionObservation newObservation;
-    if (visionNode->takeNewObservation(newObservation) && enableCorrection &&
+    if (visionNode->takeNewObservation(newObservation) && enableCorrection && !pitchOdometryActive &&
         newObservation.status == VisionStatus::OK && !newObservation.detections.empty())
     {
         const std::int64_t image_ns = newObservation.stamp_sec * 1'000'000'000LL
