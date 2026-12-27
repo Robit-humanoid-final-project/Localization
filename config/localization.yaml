@@ -19,7 +19,7 @@ mcl:
   odom_radius: 0.10            # Odometry 중심 반경(m)
 
   g_landmark_filter:
-    min_bbox_area: 900.0  # BBOX 픽셀 사이즈
+    min_bbox_area: 1500.0  # BBOX 픽셀 사이즈
     min_other_landmarks: 1  # 같은 프레임에서 유효한 L/T/X 최소 개수
     roi_corners: [[160, 200], [480, 200], [480, 440], [160, 440]]
 
