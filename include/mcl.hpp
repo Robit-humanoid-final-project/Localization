@@ -11,6 +11,8 @@
 #include "vision_observation.hpp"
 #include "stadium_info.hpp"
 
+class HungarianAlgorithm;
+
 struct MclInitConfig
 {
     bool mode;
@@ -98,6 +100,7 @@ private:
     ObservationConfig observation_config_;
     void prepareLandmark(LandmarkObservation& landmark) const;
     double calculateFrameLogLikelihood(const Particle& particle, const VisionObservation& observation,
+                                       HungarianAlgorithm& assignment,
                                        std::vector<LandmarkMatch>* matches, std::vector<bool>* used) const;
 
     // MCL 파라미터

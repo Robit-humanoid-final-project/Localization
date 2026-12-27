@@ -2,7 +2,6 @@
 
 #include <cstdint>
 #include <vector>
-#include <unordered_map>
 
 #include "robot_state.hpp"
 #include "vision_observation.hpp"
@@ -14,6 +13,13 @@ public:
     void apply(std::vector<LandmarkObservation>& detections, const RobotPose& pose, double threshold);
 
 private:
-    struct Point { std::uint8_t type; double x, y; };
-    std::unordered_map<std::uint8_t, Point> previous_;
+    struct Point
+    {
+        std::uint8_t type;
+        double x, y;
+        bool confirmed = false;
+        bool missed = false;
+    };
+
+    std::vector<Point> previous_;
 };

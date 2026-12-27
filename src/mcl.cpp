@@ -1,4 +1,5 @@
 #include "mcl.hpp"
+#include "hungarian_algorithm.hpp"
 #include "stadium_info.hpp"
 
 #include <array>
@@ -397,127 +398,53 @@ void MCL::prepareLandmark(LandmarkObservation& landmark) const
 
 // 한 파티클에서 프레임 전체의 일대일 매칭 비용을 최소화한다.
 double MCL::calculateFrameLogLikelihood(const Particle& particle, const VisionObservation& observation,
+                                        HungarianAlgorithm& assignment,
                                         std::vector<LandmarkMatch>* matches, std::vector<bool>* used) const
 {
     const double cos_yaw = std::cos(particle.yaw);
     const double sin_yaw = std::sin(particle.yaw);
 
-    // 헝가리안 알고리즘의 0번 열은 탐색 시작점
-    // 마지막 열은 여러 검출이 공유할 수 있는 미매칭 선택지
-    constexpr std::size_t unmatched = std::tuple_size_v<decltype(landmarks_)> + 1;
-    constexpr std::size_t columns = unmatched + 1;
-    std::array<std::size_t, columns> owner{};
-    std::array<double, columns> column_potential{};
-    std::vector<double> row_potential(observation.detections.size() + 1, 0.0);
-
-    for (std::size_t row = 1; row <= observation.detections.size(); ++row)
+    assignment.resetScores();
+    for (std::size_t i = 0; i < observation.detections.size(); ++i)
     {
-        owner[0] = row;
-        std::size_t column = 0;
-        std::array<bool, columns> visited{};
-        std::array<std::size_t, columns> previous{};
-        std::array<double, columns> slack;
-        slack.fill(std::numeric_limits<double>::infinity());
-
-        // 이미 배정된 점도 기존 검출의 대체 후보까지 비교해 재배정할 수 있음
-        do
+        const auto& detection = observation.detections[i];
+        const double sigma_squared = detection.sigma * detection.sigma;
+        const double gate_squared = 9.0 * sigma_squared;
+        const double confidence = std::clamp<double>(detection.confidence, 0.0, 1.0);
+        const double world_x = particle.x + cos_yaw * detection.x - sin_yaw * detection.y;
+        const double world_y = particle.y + sin_yaw * detection.x + cos_yaw * detection.y;
+        for (std::size_t j = 0; j < landmarks_.size(); ++j)
         {
-            visited[column] = true;
-            const auto current = owner[column];
-            const auto& detection = observation.detections[current - 1];
-            const double sigma_squared = detection.sigma * detection.sigma;
-            const double gate_squared = 9.0 * sigma_squared; // 검출별 3σ 매칭 범위
-            const double confidence = std::clamp<double>(detection.confidence, 0.0, 1.0);
-            const double world_x = particle.x + cos_yaw * detection.x - sin_yaw * detection.y;
-            const double world_y = particle.y + sin_yaw * detection.x + cos_yaw * detection.y;
-
-            // 미매칭 비용을 기준(0)으로 두고 매칭으로 줄어드는 비용만 반영한다.
-            const double unmatched_cost = -row_potential[current];
-            if (unmatched_cost < slack[unmatched])
-            {
-                slack[unmatched] = unmatched_cost;
-                previous[unmatched] = column;
-            }
-
-            std::size_t next = unmatched;
-            for (std::size_t candidate = 1; candidate < unmatched; ++candidate)
-            {
-                if (visited[candidate])
-                    continue;
-
-                const auto& landmark = landmarks_[candidate - 1];
-                if (landmark.type == detection.type && confidence > 0.0)
-                {
-                    const double dx = world_x - landmark.x;
-                    const double dy = world_y - landmark.y;
-                    const double error_squared = dx * dx + dy * dy;
-                    if (error_squared < gate_squared)
-                    {
-                        const double cost = confidence * (error_squared - gate_squared) / (2.0 * sigma_squared);
-                        const double reduced = cost - row_potential[current] - column_potential[candidate];
-                        if (reduced < slack[candidate])
-                        {
-                            slack[candidate] = reduced;
-                            previous[candidate] = column;
-                        }
-                    }
-                }
-                if (slack[candidate] < slack[next])
-                    next = candidate;
-            }
-
-            const double delta = slack[next];
-            for (std::size_t j = 0; j < columns; ++j)
-            {
-                if (visited[j])
-                {
-                    row_potential[owner[j]] += delta;
-                    column_potential[j] -= delta;
-                }
-                else
-                {
-                    slack[j] -= delta;
-                }
-            }
-            column = next;
-        } while (owner[column] != 0);
-
-        // 경로를 거꾸로 따라가며 실제 지도 점에만 소유자를 기록
-        if (column == unmatched)
-            column = previous[unmatched];
-        while (column != 0)
-        {
-            owner[column] = owner[previous[column]];
-            column = previous[column];
+            const auto& landmark = landmarks_[j];
+            if (landmark.type != detection.type || !(confidence > 0.0))
+                continue;
+            const double dx = world_x - landmark.x;
+            const double dy = world_y - landmark.y;
+            const double error_squared = dx * dx + dy * dy;
+            if (error_squared < gate_squared)
+                assignment.setScore(i, j, confidence * (gate_squared - error_squared) / (2.0 * sigma_squared));
         }
     }
 
-    // 최종 배정된 관측만 프레임 전체에 누적한다. 미매칭 열은 제외한다.
-    if (used)
+    const double score = assignment.solve();
+    for (std::size_t j = 0; j < landmarks_.size(); ++j)
     {
-        for (std::size_t column = 1; column < unmatched; ++column)
-            if (owner[column] != 0)
-                (*used)[owner[column] - 1] = true;
-    }
-
-    if (matches)
-    {
-        for (std::size_t column = 1; column < unmatched; ++column)
+        const auto row = assignment.rowForColumn(j);
+        if (!row)
+            continue;
+        if (used)
+            (*used)[*row] = true;
+        if (matches)
         {
-            if (owner[column] == 0)
-                continue;
-
-            const auto& detection = observation.detections[owner[column] - 1];
-            const auto& landmark = landmarks_[column - 1];
+            const auto& detection = observation.detections[*row];
+            const auto& landmark = landmarks_[j];
             const double world_x = particle.x + cos_yaw * detection.x - sin_yaw * detection.y;
             const double world_y = particle.y + sin_yaw * detection.x + cos_yaw * detection.y;
-            matches->push_back({detection.detection_id, column - 1,
+            matches->push_back({detection.detection_id, j,
                                 std::hypot(world_x - landmark.x, world_y - landmark.y)});
         }
     }
-
-    // 0번 열의 퍼텐셜은 최소 비용의 음수임. 공통 미매칭 비용은 정규화 시 상쇄
-    return column_potential[0];
+    return score;
 }
 
 // 프레임별 로그 가능도를 파티클 가중치로 정규화
@@ -535,6 +462,8 @@ std::vector<LandmarkMatch> MCL::calculateWeights(
     for (auto& landmark : corrected.detections)
         prepareLandmark(landmark);
 
+    // 프레임 내 모든 파티클에서 매칭 버퍼를 재사용한다.
+    HungarianAlgorithm assignment(corrected.detections.size(), landmarks_.size());
     std::vector<bool> used(corrected.detections.size(), false);
     std::vector<double> log_weights;
     log_weights.reserve(initialized_particles.size()); //reserve: 메모리 미리 할당
@@ -545,7 +474,7 @@ std::vector<LandmarkMatch> MCL::calculateWeights(
     // 각 Particle의 Log Weight 계산
     for (const auto& particle : initialized_particles)
     {
-        const double log_weight = calculateFrameLogLikelihood(particle, corrected, nullptr, &used);
+        const double log_weight = calculateFrameLogLikelihood(particle, corrected, assignment, nullptr, &used);
 
         // 로그 가중치 메모리에 저장 
         log_weights.push_back(log_weight);
@@ -584,7 +513,7 @@ std::vector<LandmarkMatch> MCL::calculateWeights(
 
     // 동일한 보정 관측으로 최고 가중치 파티클의 배정만 다시 계산한다.
     std::vector<LandmarkMatch> matches;
-    calculateFrameLogLikelihood(*best_particle, corrected, &matches, nullptr);
+    calculateFrameLogLikelihood(*best_particle, corrected, assignment, &matches, nullptr);
     for (std::size_t i = 0; i < used.size(); ++i)
         if (used[i])
             usedLandmarks.push_back(corrected.detections[i]);

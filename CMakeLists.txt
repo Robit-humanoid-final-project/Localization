@@ -20,6 +20,7 @@ find_package(yaml-cpp REQUIRED)
 add_executable(localization
     src/main.cpp
     src/localization.cpp
+    src/hungarian_algorithm.cpp
     src/landmark_jump_filter.cpp
     src/Pitch_MCL_constrain.cpp
     src/subscribe/game_state_subscriber.cpp

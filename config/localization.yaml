@@ -23,7 +23,7 @@ mcl:
     other_landmark_threshold: 0  # G 이외 랜드마크가 이 개수 이상이면 G 제외, 0이면 항상 제외
 
   landmark_jump_filter:
-    enabled: true         # Playing 중 동일 ID의 좌표 급변 필터
+    enabled: true         # Playing 중 동일 타입 좌표 일대일 매칭 (신규 관측은 2회 연속 확인)
     threshold: 0.10       # 이동·회전 보상 후 이 거리 이상이면 제외 (m)
 
   landmark_mcl_gate:
