@@ -36,7 +36,7 @@ mcl:
 
   minus_enabled: true     # true: MCL 전환 후 중앙선 밀림 제한, false: 제한 해제
 
-  middle_line_over: false       # Playing 중 x > 0을 3초 유지하면 비전 보정 시작
+  middle_line_over: true       # Playing 중 x > 0을 3초 유지하면 비전 보정 시작
   init:
     mode: true                  # true: 로봇을 시작 위치에 두고 시작(robot1,2 별개로) / false: 로봇을 아무 곳에 두고 시작
     poses:                      # robot_id별 시작 위치, yaw 단위: rad
