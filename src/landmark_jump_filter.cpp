@@ -28,7 +28,7 @@ void LandmarkJumpFilter::apply(std::vector<LandmarkObservation>& detections, con
     }
     detections.resize(current.size());
 
-    // 유효 매칭 수를 최대화한 뒤 거리 합을 최소화한다.
+    // 유효 매칭 수를 최대화한 뒤 로봇 전후 방향 오차 합을 최소화한다.
     const auto n = current.size();
     const auto m = previous_.size();
     const double matchBonus = static_cast<double>(n + 1);
@@ -39,9 +39,13 @@ void LandmarkJumpFilter::apply(std::vector<LandmarkObservation>& detections, con
         {
             const auto& a = current[i];
             const auto& b = previous_[j];
-            const double distance = std::hypot(a.x - b.x, a.y - b.y);
-            if (a.type == b.type && distance < limit)
-                assignment.setScore(i, j, matchBonus - distance / limit);
+            if (a.type != b.type)
+                continue;
+            // 오도메트리 좌표계의 차이를 현재 로봇의 전방 축에 투영한다.
+            // 회전한 상태에서도 로봇 기준 좌우 변화는 급변 판정에서 제외한다.
+            const double forwardError = std::abs(c * (a.x - b.x) + s * (a.y - b.y));
+            if (forwardError < limit)
+                assignment.setScore(i, j, matchBonus - forwardError / limit);
         }
     }
 

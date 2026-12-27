@@ -24,7 +24,7 @@ mcl:
 
   landmark_jump_filter:
     enabled: true         # Playing 중 동일 타입 좌표 일대일 매칭 (신규 관측은 2회 연속 확인)
-    threshold: 0.10       # 이동·회전 보상 후 이 거리 이상이면 제외 (m)
+    threshold: 0.10       # 이동·회전 보상 후 로봇 기준 전후 오차가 이 값 이상이면 제외 (m), 좌우 무시
 
   landmark_mcl_gate:
     enabled: true         # false면 기존 위치 추정 동작 사용
