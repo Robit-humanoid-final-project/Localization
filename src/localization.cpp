@@ -485,16 +485,10 @@ void LocalizationApp::recent_mcl_based()
     landmarkOdometryActive = useOdometry;
 }
 
-// +X 방향 부근에서는 Odometry 반경 제한, 그 밖에서는 MCL 위치 보정 사용.
+// YAML에서 활성화하면 Yaw와 관계없이 MCL에 Odometry 반경 제한을 적용한다.
 void LocalizationApp::updateOdomRadiusMode()
 {
-    if (!odomRadiusLimit || pitchOdometryActive)
-        return;
-
-    const double absYaw = std::abs(std::remainder(odomPose.yaw, 2.0 * M_PI));
-    // 30: 제한을 키는 각도, 35: 제한을 끄는 각도
-    const double threshold = (odomRadiusActive ? 30.0 : 25.0) * M_PI / 180.0;
-    const bool shouldConstrain = absYaw < threshold;
+    const bool shouldConstrain = odomRadiusLimit && !pitchOdometryActive;
     if (shouldConstrain == odomRadiusActive)
         return;
 
