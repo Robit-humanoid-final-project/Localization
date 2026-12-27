@@ -177,9 +177,7 @@ MCL loadMcl(int robotId, bool& useTaskplannerMode, bool& middleLineOver, bool& r
         throw std::runtime_error("odom_radius는 양수여야 합니다.");
     }
 
-    const auto gFilter = config["g_landmark_filter"];
-    goalFilter.min_bbox_area = gFilter["min_bbox_area"].as<double>();
-    goalFilter.other_landmark_threshold = gFilter["other_landmark_threshold"].as<int>();
+    goalFilter = GoalLandmarkFilter::fromYaml(config["g_landmark_filter"]);
 
     const auto jump = config["landmark_jump_filter"];
     if (jump && jump["enabled"].as<bool>(false))
@@ -664,23 +662,7 @@ void LocalizationApp::updateVision(bool enableCorrection)
             ? mclEnabled
             : (!useTaskplannerMode || gameStateNode->allowsVisionCorrection(image_ns));
         if (allowCorrection)
-        {
-            auto& detections = newObservation.detections;
-            const int other_count = static_cast<int>(std::count_if(
-                detections.begin(), detections.end(),
-                [](const auto& landmark) { return landmark.type != 3; }));
-            detections.erase(std::remove_if(
-                detections.begin(), detections.end(),
-                [this, other_count](const auto& landmark) {
-                    return landmark.type == 3 &&
-                           !goalFilter.allows(landmark.bbox_area, other_count);
-                }), detections.end());
-
-            if (!detections.empty())
-            {
-                correctPose(newObservation, image_ns);
-            }
-        }
+            correctPose(newObservation, image_ns);
     }
     recent_mcl_based();
     if (landmarkOdometryActive)

@@ -19,8 +19,9 @@ mcl:
   odom_radius: 0.10            # Odometry 중심 반경(m)
 
   g_landmark_filter:
-    min_bbox_area: 900.0          # BBOX 최소 면적 (px²), 예시값이므로 실측 후 조정
-    other_landmark_threshold: 0  # G 이외 랜드마크가 이 개수 이상이면 G 제외, 0이면 항상 제외
+    min_bbox_area: 900.0  # BBOX 픽셀 사이즈
+    min_other_landmarks: 1  # 같은 프레임에서 유효한 L/T/X 최소 개수
+    roi_corners: [[160, 200], [480, 200], [480, 440], [160, 440]]
 
   landmark_jump_filter:
     enabled: true         # Playing 중 동일 타입 좌표 일대일 매칭 (신규 관측은 2회 연속 확인)

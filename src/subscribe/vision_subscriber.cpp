@@ -1,18 +1,10 @@
 #include "subscribe/vision_subscriber.hpp"
 
-#include <algorithm>
-#include <cmath>
 #include <mutex>
 
 namespace
 {
 constexpr auto MAX_VISION_GAP = std::chrono::milliseconds(250);
-}
-
-bool GoalLandmarkFilter::allows(double bbox_area, int other_count) const
-{
-    return other_count < other_landmark_threshold &&
-           std::isfinite(bbox_area) && !(bbox_area < min_bbox_area);
 }
 
 VisionSubscriber::VisionSubscriber(GoalLandmarkFilter goalFilter,
@@ -88,13 +80,8 @@ void VisionSubscriber::updateLandmarkGate(const VisionObservation& observation, 
     }
     last_observation_at_ = now;
 
-    const auto& detections = observation.detections;
-    const int other_count = static_cast<int>(std::count_if(
-        detections.begin(), detections.end(), [](const auto& detection) { return detection.type != 3; }));
-    const auto count = std::count_if(detections.begin(), detections.end(), [&](const auto& detection) {
-        return detection.type != 3 || goal_filter_.allows(detection.bbox_area, other_count);
-    });
-    if (observation.status != VisionStatus::OK || count < landmark_gate_->min_count)
+    if (observation.status != VisionStatus::OK ||
+        static_cast<int>(observation.detections.size()) < landmark_gate_->min_count)
     {
         landmark_streak_start_.reset();
     }
@@ -120,6 +107,7 @@ void VisionSubscriber::VisionCallback(const VisionMsg& msg)
         landmark.detection_id = item.detection_id; // detection[].detection_id 토픽
         landmark.confidence = item.confidence; // detection[].confidence 토픽
         landmark.bbox_area = item.bbox_area;
+        landmark.bbox_xywh = item.bbox_xywh;
         landmark.x = item.x; // detection[].x 토픽
         landmark.y = item.y; // detection[].y 토픽
         observation.detections.push_back(landmark);
@@ -160,6 +148,7 @@ void VisionSubscriber::VisionCallback(const VisionMsg& msg)
             if (observation.status == VisionStatus::OK)
                 jump_filter_.apply(observation.detections, tracking_pose_, *jump_threshold_);
         }
+        goal_filter_.apply(observation.detections);
         if (landmark_gate_)
             updateLandmarkGate(observation, now);
         else

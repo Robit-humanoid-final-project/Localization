@@ -11,13 +11,7 @@
 #include "vision_observation.hpp"
 #include "landmark_jump_filter.hpp"
 
-struct GoalLandmarkFilter
-{
-    double min_bbox_area{};
-    int other_landmark_threshold{};
-
-    bool allows(double bbox_area, int other_count) const;
-};
+#include "G_landmark_constrain.hpp"
 
 struct LandmarkMclGateConfig
 {

@@ -1,6 +1,7 @@
 #ifndef VISION_OBSERVATION_HPP
 #define VISION_OBSERVATION_HPP
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -14,6 +15,7 @@ struct LandmarkObservation
     float x = 0.0; // topic: 로봇 기준 전방 거리
     float y = 0.0; // topic: 로봇 기준 좌측 거리
     float bbox_area = 0.0; // BBOX 면적 (px²)
+    std::array<std::uint16_t, 4> bbox_xywh{};
     double sigma = 0.0; // MCL에서 계산한 관측 표준편차 (m)
 };
 

@@ -22,6 +22,7 @@ add_executable(localization
     src/localization.cpp
     src/hungarian_algorithm.cpp
     src/landmark_jump_filter.cpp
+    src/G_landmark_constrain.cpp
     src/Pitch_MCL_constrain.cpp
     src/subscribe/game_state_subscriber.cpp
     src/subscribe/imu_subscriber.cpp
