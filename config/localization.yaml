@@ -90,6 +90,6 @@ mcl:
   # roughening은 patricle 중에 가중치가 높은 애한테 집중되지않도록 그 주변에서 조금씩 노이즈 줘서 분산
   # 값이 크면 particle 뭉치는 정도 작아짐
   resampling:
-    roughening_x: 0.05
-    roughening_y: 0.05
-    roughening_yaw: 0.03
+    roughening_x: 0.1
+    roughening_y: 0.1
+    roughening_yaw: 0.05
