@@ -27,7 +27,7 @@ mcl:
     threshold: 0.30       # 이동·회전 보상 후 로봇 기준 전후 오차가 이 값 이상이면 제외 (m), 좌우 무시
 
   landmark_mcl_gate:
-    enabled: true         # false면 기존 위치 추정 동작 사용
+    enabled: false         # false면 기존 위치 추정 동작 사용
     min_count: 2          # G 필터 적용 후 최소 검출 개수
     hold_time_sec: 0.5    # 최소 개수를 연속으로 유지해야 하는 시간(초)
 
@@ -61,10 +61,10 @@ mcl:
     enabled: true # true: 좌표 보정 ON / false: 좌표 보정 OFF
 
     # x' = x / (a - b * x), y' = c * y + d
-    L: {enabled: true, a: 1.072132, b: 0.093026, c: 1.080043, d: 0.036156}
+    L: {enabled: true, a: 1.207973, b: 0.066746, c: 1.080043, d: 0.036156}
 
     # x' = x / (a - b * x), y' = y + c * x + d
-    T: {enabled: true, a: 1.115031, b: 0.088377, c: 0.031631, d: -0.016465}
+    T: {enabled: true, a: 1.254551, b: 0.073743, c: 0.031631, d: -0.016465}
 
     # x' = x + a, y' = c * y + d
     X: {enabled: true, a: 0.095400, c: 1.393533, d: 0.031571}
