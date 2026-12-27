@@ -10,7 +10,7 @@ mcl:
     rate_limit_rad_s: 1.0     # MCL 중지 임계값 (rad/s)
 
   only_alin_mode: true        # false: 변경 전 Localization 로직 사용
-  alin_pose_fix: true         # false: ALIGN 중 Odometry와 IMU만 사용
+  alin_pose_fix: false         # false: ALIGN 중 Odometry와 IMU만 사용
   alin_fix_time: 2.5          # 초 단위, 예: 5.0이면 ALIGN 5초 이후 좌표 이동 및 고정
 
   mcl_correction_limit: true   # false면 기존 MCL 추정 위치 그대로 사용
@@ -34,7 +34,7 @@ mcl:
 
   use_taskplanner_mode: true  # true: Playing에서만 비전 보정 / false: 모드와 무관하게 비전 보정
 
-  minus_enabled: false     # true: MCL 전환 후 중앙선 밀림 제한, false: 제한 해제
+  minus_enabled: true     # true: MCL 전환 후 중앙선 밀림 제한, false: 제한 해제
 
   middle_line_over: false       # Playing 중 x > 0을 3초 유지하면 비전 보정 시작
   init:
