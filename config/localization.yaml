@@ -19,7 +19,7 @@ mcl:
   odom_radius: 0.10            # Odometry 중심 반경(m)
 
   g_landmark_filter:
-    min_bbox_area: 5782.0  # 2026-12-27 실측 주 검출군 최소 면적 (59 × 98 px)
+    min_bbox_area: 4500.0  # BBOX 검출 최소 면적
     min_other_landmarks: 1  # 같은 프레임에서 유효한 L/T/X 최소 개수
     roi_corners: [[67, 184], [573, 184], [573, 456], [67, 456]]  # BBOX 전체 포함
 
