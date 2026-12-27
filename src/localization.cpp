@@ -699,8 +699,6 @@ void LocalizationApp::correctPose(const VisionObservation& observation, std::int
             {"residual_m", match.residual_m}
         });
     }
-    displayedLandmarks.erase(std::remove_if(displayedLandmarks.begin(), displayedLandmarks.end(),
-        [](const auto& landmark) { return landmark.type > 2; }), displayedLandmarks.end());
     const QJsonObject frame{
         {"robot_id", robotId},
         {"image_ns", static_cast<qint64>(image_ns)},
