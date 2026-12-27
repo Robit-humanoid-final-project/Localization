@@ -53,9 +53,9 @@ mcl:
 
   # 보정 전 Vision 전방 X 범위, 이 범위를 벗어나면 고정 sigma 사용
   vision_x_range:
-    L: {min: 0.97, max: 2.82}
-    T: {min: 1.03, max: 3.60}
-    X: {min: 0.41, max: 0.72}
+    L: {min: 0.0, max: 5.0}
+    T: {min: 0.0, max: 5.0}
+    X: {min: 0.0, max: 1.0}
 
   # 좌표 보정
   coordinate_correction:
